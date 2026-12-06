@@ -24,6 +24,7 @@ object YtDlpDownloader {
     fun download(
         context: Context,
         url: String,
+        maxHeight: Int?,
         onProgress: (Float, Long) -> Unit,
         onComplete: (Boolean, String) -> Unit
     ) {
@@ -32,10 +33,11 @@ object YtDlpDownloader {
             try {
                 if (!folder.mkdirs()) throw IllegalStateException("تعذر تجهيز مجلد مؤقت")
                 val template = File(folder, "%(title).120B.%(ext)s").absolutePath
+                val format = maxHeight?.let { "best[height<=$it]" } ?: "best"
                 val request = YtDlpRequest(url)
                     .setOutputTemplate(template)
                     .addOption("--no-playlist")
-                    .addOption("-f", "best[height<=1080]/best")
+                    .addOption("-f", format)
                 val future = YtDlp.executeAsync(request, DownloadProgressCallback { progress, eta, _ ->
                     main.post { onProgress(progress.coerceIn(0f, 100f), eta) }
                 })
