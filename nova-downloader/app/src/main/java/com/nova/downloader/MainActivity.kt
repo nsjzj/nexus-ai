@@ -708,6 +708,31 @@ private fun DownloadVideoThumb(context: Context, uri: Uri, modifier: Modifier = 
 }
 
 private fun findVideoUri(context: Context, displayName: String): Uri? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val projection = arrayOf(
+            MediaStore.Downloads._ID,
+            MediaStore.Downloads.MIME_TYPE
+        )
+        context.contentResolver.query(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            projection,
+            "${MediaStore.Downloads.DISPLAY_NAME}=? AND ${MediaStore.Downloads.RELATIVE_PATH}=?",
+            arrayOf(displayName, Environment.DIRECTORY_DOWNLOADS + "/Nova Downloader/"),
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val mimeColumn = cursor.getColumnIndex(MediaStore.Downloads.MIME_TYPE)
+                val mime = if (mimeColumn >= 0) cursor.getString(mimeColumn).orEmpty() else ""
+                if (mime.startsWith("video/") || displayName.substringAfterLast('.', "").lowercase() in
+                    listOf("mp4", "m4v", "mkv", "webm", "mov")) {
+                    val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID))
+                    return ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id)
+                }
+            }
+        }
+    }
+
+    // Also support videos indexed in the regular Movies collection.
     val projection = arrayOf(MediaStore.Video.Media._ID)
     context.contentResolver.query(
         MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
