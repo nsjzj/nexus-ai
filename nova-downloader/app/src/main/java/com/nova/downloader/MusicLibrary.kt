@@ -681,7 +681,7 @@ private fun queryLocalMedia(context: Context, includeVideos: Boolean): List<Nova
     context.contentResolver.query(
         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
         audioProjection,
-        "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+        null,
         null,
         "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
     )?.use { cursor ->
