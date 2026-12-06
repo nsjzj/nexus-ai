@@ -1,15 +1,20 @@
 # Nova Downloader
 
-Android-first media downloader project.
+Android-first downloader built with Kotlin and Jetpack Compose.
 
 ## Current MVP
-- Arabic-first RTL Compose interface
-- URL entry and direct-file downloads through Android DownloadManager
-- Download progress/history via Android system notifications and Downloads UI
-- GitHub Actions debug APK build
+- Arabic-first right-to-left interface with a dark theme
+- Direct HTTP/HTTPS file downloads using Android DownloadManager
+- Android system notifications for download progress and completion
+- In-app download list showing DownloadManager status and byte progress
+- GitHub Actions workflow for producing a debug APK
 
-## Important limitation
-This initial version downloads direct file URLs only. Website extraction (yt-dlp), playlists, subtitle extraction, and advanced format selection require a compatible Android extraction engine integration. The app does not bypass DRM, authentication, or access controls.
+## Current limitations
+- Website video extraction (including yt-dlp), playlists, subtitle selection, and advanced format selection are not integrated yet.
+- The current build is a debug APK, not a signed production release.
+- The app does not bypass DRM, login requirements, paywalls, or other access controls. Only download content you are authorized to save.
 
 ## Build
-Open `nova-downloader` in Android Studio and build the `app` debug variant, or use the GitHub Actions workflow in `.github/workflows/android-apk.yml`.
+Open `nova-downloader` in Android Studio and build the `app` debug variant, or run the workflow at `.github/workflows/nova-downloader-apk.yml`.
+
+The APK is published as the `Nova-Downloader-debug` artifact on a successful GitHub Actions run.
