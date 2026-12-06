@@ -1,0 +1,11 @@
+{
+  "name": "nova-downloader",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Nova Downloader - self-hosted media downloader for authorized public media",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": { "node": ">=20" }
+}
