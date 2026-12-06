@@ -20,6 +20,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -128,6 +129,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
     var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var cropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var cropZoom by remember { mutableFloatStateOf(1f) }
+    var showCoverActions by remember { mutableStateOf(false) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var selectedPlaylist by remember { mutableStateOf("قائمتي") }
@@ -359,7 +361,13 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                         Text(if (customCoverPath == null) "اختيار صورة الغلاف" else "تغيير صورة الغلاف")
                     }
                 }
-                Artwork(bitmap = coverBitmap, modifier = Modifier.size(190.dp))
+                Artwork(
+                    bitmap = coverBitmap,
+                    modifier = Modifier.size(190.dp).combinedClickable(
+                        onClick = { },
+                        onLongClick = { showCoverActions = true }
+                    )
+                )
                 Spacer(Modifier.height(12.dp))
                 Text(currentTrack?.title.orEmpty(), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(currentTrack?.artist?.takeIf { it.isNotBlank() } ?: "ملف صوتي من جهازك", color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
@@ -533,6 +541,42 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+
+    if (showCoverActions && currentTrack != null) {
+        AlertDialog(
+            onDismissRequest = { showCoverActions = false },
+            title = { Text("صورة الغلاف") },
+            text = { Text("غيّر صورة هذا الملف أو ارجع للغلاف الأصلي إن كان موجوداً.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCoverActions = false
+                    coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) {
+                    Icon(Icons.Default.Image, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("اختيار من المعرض")
+                }
+            },
+            dismissButton = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        val track = currentTrack
+                        if (track != null) {
+                            prefs.edit().remove("cover_${track.id}").apply()
+                            customCoverPath = null
+                            coverBitmap = readEmbeddedArtwork(context, track.uri)
+                        }
+                        showCoverActions = false
+                    }, enabled = customCoverPath != null) {
+                        Text("إزالة الصورة")
+                    }
+                    TextButton(onClick = { showCoverActions = false }) {
+                        Text("إلغاء")
+                    }
+                }
+            }
+        )
     }
 
     if (showCreatePlaylist) {
