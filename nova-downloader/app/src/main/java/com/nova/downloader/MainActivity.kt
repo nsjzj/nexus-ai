@@ -69,10 +69,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun NovaApp(initialSharedUrl: String = "") {
     var url by remember { mutableStateOf(initialSharedUrl) }
-    LaunchedEffect(initialSharedUrl) {
-        if (initialSharedUrl.isNotBlank()) url = initialSharedUrl
-    }
     var selectedTab by remember { mutableStateOf(0) }
+    LaunchedEffect(initialSharedUrl) {
+        if (initialSharedUrl.isNotBlank()) {
+            url = initialSharedUrl
+            selectedTab = 0
+        }
+    }
     val context = LocalContext.current
     var engineReady by remember { mutableStateOf(false) }
     var engineError by remember { mutableStateOf<String?>(null) }
