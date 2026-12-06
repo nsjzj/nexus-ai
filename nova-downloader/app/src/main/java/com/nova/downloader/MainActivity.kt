@@ -40,15 +40,37 @@ private val Accent = Color(0xFF7C8CFF)
 private val Muted = Color(0xFF9AA6C2)
 
 class MainActivity : ComponentActivity() {
+    private var sharedUrl by mutableStateOf("")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { NovaApp() }
+        sharedUrl = extractSharedUrl(intent)
+        setContent { NovaApp(sharedUrl) }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        sharedUrl = extractSharedUrl(intent)
+    }
+
+    private fun extractSharedUrl(intent: android.content.Intent?): String {
+        if (intent == null) return ""
+        val raw = when (intent.action) {
+            android.content.Intent.ACTION_SEND -> intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
+            android.content.Intent.ACTION_VIEW -> intent.dataString
+            else -> null
+        }?.trim().orEmpty()
+        return Regex("https?://[^\\s]+").find(raw)?.value?.trimEnd('.', ',', ')', ']') ?: raw
     }
 }
 
 @Composable
-fun NovaApp() {
-    var url by remember { mutableStateOf("") }
+fun NovaApp(initialSharedUrl: String = "") {
+    var url by remember { mutableStateOf(initialSharedUrl) }
+    LaunchedEffect(initialSharedUrl) {
+        if (initialSharedUrl.isNotBlank()) url = initialSharedUrl
+    }
     var selectedTab by remember { mutableStateOf(0) }
     val context = LocalContext.current
     var engineReady by remember { mutableStateOf(false) }
@@ -57,6 +79,7 @@ fun NovaApp() {
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
     var downloadStatus by remember { mutableStateOf("جاري تجهيز محرك التنزيل...") }
     var selectedQuality by remember { mutableStateOf("أفضل جودة متاحة") }
+    var selectedType by remember { mutableStateOf("فيديو") }
 
     LaunchedEffect(Unit) {
         try {
@@ -123,6 +146,7 @@ fun NovaApp() {
                                     context = context,
                                     url = url.trim(),
                                     maxHeight = selectedQuality.substringBefore("p").toIntOrNull(),
+                                    audioOnly = selectedType == "صوت",
                                     onProgress = { value, eta ->
                                         downloadProgress = value
                                         downloadStatus = if (eta > 0) "جارٍ التنزيل — الوقت المتبقي تقريباً $eta ثانية" else "جارٍ التنزيل..."
@@ -143,6 +167,8 @@ fun NovaApp() {
                         downloadStatus = downloadStatus,
                         selectedQuality = selectedQuality,
                         onQualityChange = { selectedQuality = it },
+                        selectedType = selectedType,
+                        onTypeChange = { selectedType = it },
                         modifier = Modifier.padding(padding)
                     )
                     1 -> DownloadsScreen(context, Modifier.padding(padding))
@@ -154,6 +180,7 @@ fun NovaApp() {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun HomeScreen(
     url: String,
     onUrlChange: (String) -> Unit,
@@ -164,6 +191,8 @@ private fun HomeScreen(
     downloadStatus: String,
     selectedQuality: String,
     onQualityChange: (String) -> Unit,
+    selectedType: String,
+    onTypeChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -204,6 +233,22 @@ private fun HomeScreen(
                             )
                         )
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("فيديو", "صوت").forEach { kind ->
+                            FilterChip(
+                                selected = selectedType == kind,
+                                onClick = { onTypeChange(kind) },
+                                label = { Text(kind) },
+                                leadingIcon = {
+                                    Icon(
+                                        if (kind == "فيديو") Icons.Default.Videocam else Icons.Default.MusicNote,
+                                        contentDescription = null
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                     var qualityMenuExpanded by remember { mutableStateOf(false) }
                     ExposedDropdownMenuBox(
                         expanded = qualityMenuExpanded,
@@ -213,7 +258,7 @@ private fun HomeScreen(
                             value = selectedQuality,
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("جودة الفيديو") },
+                            label = { Text(if (selectedType == "فيديو") "الحد الأعلى لجودة الفيديو" else "جودة الصوت") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = qualityMenuExpanded) },
                             modifier = Modifier.menuAnchor().fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -227,7 +272,7 @@ private fun HomeScreen(
                             expanded = qualityMenuExpanded,
                             onDismissRequest = { qualityMenuExpanded = false }
                         ) {
-                            listOf("أفضل جودة متاحة", "144p", "240p", "360p", "480p", "720p", "1080p", "1440p", "2160p").forEach { quality ->
+                            (if (selectedType == "فيديو") listOf("أفضل جودة متاحة", "240p", "360p", "480p", "720p", "1080p", "1440p") else listOf("أفضل جودة متاحة")).forEach { quality ->
                                 DropdownMenuItem(
                                     text = { Text(quality) },
                                     onClick = {
@@ -262,7 +307,10 @@ private fun HomeScreen(
                         lineHeight = 18.sp
                     )
                     Text(
-                        "اختر الحد الأعلى للجودة قبل التنزيل. الجودة الفعلية تعتمد على الصيغ المتاحة للفيديو؛ بعض الجودات العالية قد لا تعمل إذا كانت تحتاج دمج مسار الصوت مع الفيديو. لا يتم تجاوز DRM أو قيود الوصول.",
+                        if (selectedType == "فيديو")
+                            "اختر الحد الأعلى للجودة. التطبيق ينزّل مسار الصورة والصوت ثم يدمجهما في ملف فيديو واحد. قد يختار جودة أقل إذا لم تتوفر الجودة المحددة."
+                        else
+                            "سيتم تنزيل المسار الصوتي المتاح كما هو، مثل M4A أو Opus؛ لا يلزم تحويله إلى MP3 حتى يعمل في المشغّل.",
                         color = Muted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
