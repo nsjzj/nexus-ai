@@ -638,6 +638,41 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun TrackArtwork(track: NovaAudioTrack, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var bitmap by remember(track.storageKey) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(track.storageKey) {
+        bitmap = withContext(Dispatchers.IO) {
+            val prefs = context.getSharedPreferences("nova_music_library", Context.MODE_PRIVATE)
+            val customPath = prefs.getString("cover_${track.id}", null)
+            customPath?.let { BitmapFactory.decodeFile(it) }
+                ?: if (!track.isVideo) readEmbeddedArtwork(context, track.uri) else null
+        }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap!!.asImageBitmap(),
+            contentDescription = "غلاف ${track.title}",
+            modifier = modifier.clip(RoundedCornerShape(12.dp)),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            modifier = modifier.clip(RoundedCornerShape(12.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF343B62), Color(0xFF171D32)))),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (track.isVideo) Icons.Default.PlayArrow else Icons.Default.MusicNote,
+                contentDescription = null,
+                tint = Color(0xFFD6D9FF),
+                modifier = Modifier.size(26.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun AudioTrackRow(
     track: NovaAudioTrack,
     isFavorite: Boolean,
@@ -675,7 +710,7 @@ private fun AudioTrackRow(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Color(0xFF8795FF), modifier = Modifier.size(32.dp))
+            TrackArtwork(track = track, modifier = Modifier.size(54.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
