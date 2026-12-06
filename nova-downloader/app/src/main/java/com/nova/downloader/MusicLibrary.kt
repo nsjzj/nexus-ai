@@ -65,7 +65,26 @@ private data class NovaAudioTrack(
     val artist: String,
     val duration: Long,
     val isVideo: Boolean = false
-)
+) {
+    val storageKey: String get() = (if (isVideo) "video_" else "audio_") + id
+}
+
+private object NovaAudioEngine {
+    @Volatile private var instance: MediaPlayer? = null
+    var currentTrackId: Long? = null
+
+    @Synchronized
+    fun get(context: Context): MediaPlayer {
+        return instance ?: MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build()
+            )
+        }.also { instance = it }
+    }
+}
 
 @Composable
 fun MusicLibraryScreen(modifier: Modifier = Modifier) {
@@ -115,21 +134,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
             initialPlaylists.forEach { (name, ids) -> put(name, ids) }
         }
     }
-    val player = remember {
-        MediaPlayer().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build()
-            )
-            setOnCompletionListener { isPlaying = false }
-            setOnErrorListener { _, _, _ ->
-                isPlaying = false
-                true
-            }
-        }
-    }
+    val player = remember { NovaAudioEngine.get(context) }
 
     fun savePlaylists() {
         prefs.edit().putString("playlists_json", writePlaylists(playlists)).apply()
@@ -180,10 +185,23 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(player) {
+        player.setOnCompletionListener { isPlaying = false }
+        player.setOnErrorListener { _, _, _ ->
+            isPlaying = false
+            true
+        }
         onDispose {
-            runCatching { player.stop() }
-            player.release()
+            player.setOnCompletionListener(null)
+            player.setOnErrorListener(null)
+        }
+    }
+
+    LaunchedEffect(tracks) {
+        val playingId = NovaAudioEngine.currentTrackId
+        if (playingId != null && currentTrack == null) {
+            currentTrack = tracks.firstOrNull { it.id == playingId && !it.isVideo }
+            isPlaying = runCatching { player.isPlaying }.getOrDefault(false)
         }
     }
 
@@ -198,6 +216,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
             return
         }
         currentTrack = track
+        NovaAudioEngine.currentTrackId = track.id
         isPlaying = false
         runCatching {
             player.reset()
@@ -217,15 +236,15 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
     }
 
     fun saveFavorite(track: NovaAudioTrack) {
-        val id = track.id.toString()
+        val id = track.storageKey
         if (favorites.contains(id)) favorites.remove(id) else favorites.add(id)
         prefs.edit().putStringSet("favorites", favorites.toSet()).apply()
     }
 
     fun addToPlaylist(track: NovaAudioTrack) {
         val current = playlists[selectedPlaylist].orEmpty()
-        if (track.id.toString() !in current) {
-            playlists[selectedPlaylist] = current + track.id.toString()
+        if (track.storageKey !in current) {
+            playlists[selectedPlaylist] = current + track.storageKey
             savePlaylists()
         }
     }
@@ -248,10 +267,10 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
 
     val visibleTracks = when (selectedSection) {
         1 -> tracks.filter { it.isVideo }
-        2 -> tracks.filter { it.id.toString() in favorites }
+        2 -> tracks.filter { it.storageKey in favorites }
         3 -> {
             val ids = playlists[selectedPlaylist].orEmpty()
-            ids.mapNotNull { id -> tracks.firstOrNull { it.id.toString() == id } }
+            ids.mapNotNull { key -> tracks.firstOrNull { it.storageKey == key } }
         }
         else -> tracks.filterNot { it.isVideo }
     }
@@ -303,7 +322,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                 ) {
                     IconButton(onClick = { currentTrack?.let { saveFavorite(it) } }) {
                         Icon(
-                            if (currentTrack?.id?.toString() in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            if (currentTrack?.storageKey in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = "المفضلة",
                             tint = if (currentTrack?.id?.toString() in favorites) Color(0xFFFF6F91) else Color.White
                         )
@@ -392,17 +411,17 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 18.dp)
             ) {
-                items(visibleTracks, key = { it.id }) { track ->
+                items(visibleTracks, key = { it.storageKey }) { track ->
                     AudioTrackRow(
                         track = track,
-                        isFavorite = track.id.toString() in favorites,
-                        isCurrent = currentTrack?.id == track.id,
+                        isFavorite = track.storageKey in favorites,
+                        isCurrent = currentTrack?.id == track.id && !track.isVideo,
                         onPlay = { playTrack(track) },
                         onFavorite = { saveFavorite(track) },
                         onAdd = { addToPlaylist(track) },
                         onMoveUp = {
                             val list = playlists[selectedPlaylist].orEmpty().toMutableList()
-                            val index = list.indexOf(track.id.toString())
+                            val index = list.indexOf(track.storageKey)
                             if (index > 0) {
                                 val previous = list[index - 1]
                                 list[index - 1] = list[index]
