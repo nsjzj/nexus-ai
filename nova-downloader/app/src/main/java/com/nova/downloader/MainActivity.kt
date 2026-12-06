@@ -1,6 +1,8 @@
 package com.nova.downloader
 
 import android.app.DownloadManager
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
@@ -9,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +23,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -34,6 +39,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import android.os.Build
 import android.provider.MediaStore
+import android.content.ContentUris
 
 private val Bg = Color(0xFF0B1020)
 private val Panel = Color(0xFF151D31)
@@ -433,23 +439,35 @@ private fun FeatureRow(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
     }
 }
 
-private data class DownloadEntry(val id: Long, val title: String, val status: String, val downloaded: Long, val total: Long)
+private data class DownloadEntry(
+    val id: Long,
+    val title: String,
+    val status: String,
+    val downloaded: Long,
+    val total: Long,
+    val kind: String,
+    val mediaUri: Uri? = null
+)
 
 @Composable
 private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
     var entries by remember { mutableStateOf(emptyList<DownloadEntry>()) }
+    var selectedFilter by remember { mutableStateOf("الكل") }
+    var searchQuery by remember { mutableStateOf("") }
+    var compact by remember { mutableStateOf(true) }
+    var sortMenu by remember { mutableStateOf(false) }
+
     fun refresh() {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val cursor = manager.query(DownloadManager.Query())
         val result = mutableListOf<DownloadEntry>()
-        cursor?.use {
-            val idCol = it.getColumnIndex(DownloadManager.COLUMN_ID)
-            val titleCol = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
-            val statusCol = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
-            val downloadedCol = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-            val totalCol = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-            while (it.moveToNext()) {
-                val statusCode = if (statusCol >= 0) it.getInt(statusCol) else -1
+        manager.query(DownloadManager.Query())?.use { cursor ->
+            val idCol = cursor.getColumnIndex(DownloadManager.COLUMN_ID)
+            val titleCol = cursor.getColumnIndex(DownloadManager.COLUMN_TITLE)
+            val statusCol = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+            val downloadedCol = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            val totalCol = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            while (cursor.moveToNext()) {
+                val statusCode = if (statusCol >= 0) cursor.getInt(statusCol) else -1
                 val statusText = when (statusCode) {
                     DownloadManager.STATUS_PENDING -> "بانتظار البدء"
                     DownloadManager.STATUS_RUNNING -> "جارٍ التحميل"
@@ -458,80 +476,196 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
                     DownloadManager.STATUS_FAILED -> "فشل"
                     else -> "غير معروف"
                 }
+                val title = if (titleCol >= 0) cursor.getString(titleCol) ?: "ملف" else "ملف"
+                val ext = title.substringAfterLast('.', "").lowercase()
+                val kind = when (ext) {
+                    "mp3", "m4a", "aac", "opus", "wav", "flac", "ogg" -> "صوت"
+                    "mp4", "mkv", "webm", "mov", "m4v" -> "فيديو"
+                    else -> "ملف"
+                }
                 result.add(DownloadEntry(
-                    id = if (idCol >= 0) it.getLong(idCol) else 0L,
-                    title = if (titleCol >= 0) it.getString(titleCol) ?: "ملف" else "ملف",
+                    id = if (idCol >= 0) cursor.getLong(idCol) else 0L,
+                    title = title,
                     status = statusText,
-                    downloaded = if (downloadedCol >= 0) it.getLong(downloadedCol) else 0L,
-                    total = if (totalCol >= 0) it.getLong(totalCol) else -1L
+                    downloaded = if (downloadedCol >= 0) cursor.getLong(downloadedCol) else 0L,
+                    total = if (totalCol >= 0) cursor.getLong(totalCol) else -1L,
+                    kind = kind
                 ))
             }
         }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val projection = arrayOf(
                 MediaStore.Downloads._ID,
                 MediaStore.Downloads.DISPLAY_NAME,
                 MediaStore.Downloads.SIZE
             )
-            val savedCursor = context.contentResolver.query(
+            context.contentResolver.query(
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                 projection,
                 "${MediaStore.Downloads.RELATIVE_PATH}=?",
                 arrayOf(Environment.DIRECTORY_DOWNLOADS + "/Nova Downloader/"),
                 "${MediaStore.Downloads.DATE_ADDED} DESC"
-            )
-            savedCursor?.use {
-                val savedId = it.getColumnIndex(MediaStore.Downloads._ID)
-                val savedName = it.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
-                val savedSize = it.getColumnIndex(MediaStore.Downloads.SIZE)
-                while (it.moveToNext()) {
-                    val size = if (savedSize >= 0) it.getLong(savedSize) else 0L
-                    result.add(
-                        DownloadEntry(
-                            id = if (savedId >= 0) -it.getLong(savedId) else 0L,
-                            title = if (savedName >= 0) it.getString(savedName) ?: "ملف" else "ملف",
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndex(MediaStore.Downloads._ID)
+                val nameCol = cursor.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndex(MediaStore.Downloads.SIZE)
+                while (cursor.moveToNext()) {
+                    val name = if (nameCol >= 0) cursor.getString(nameCol) ?: "ملف" else "ملف"
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    val kind = when (ext) {
+                        "mp3", "m4a", "aac", "opus", "wav", "flac", "ogg" -> "صوت"
+                        "mp4", "mkv", "webm", "mov", "m4v" -> "فيديو"
+                        else -> "ملف"
+                    }
+                    val mediaUri = if (kind == "فيديو") {
+                        findVideoUri(context, name)
+                    } else null
+                    val id = if (idCol >= 0) cursor.getLong(idCol) else 0L
+                    if (result.none { it.title == name }) {
+                        val size = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
+                        result.add(DownloadEntry(
+                            id = -id,
+                            title = name,
                             status = "اكتمل",
                             downloaded = size,
-                            total = size
-                        )
-                    )
+                            total = size,
+                            kind = kind,
+                            mediaUri = mediaUri
+                        ))
+                    }
                 }
             }
         }
         entries = result
     }
+
     LaunchedEffect(Unit) { refresh() }
-    Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Text("التحميلات", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            TextButton(onClick = { refresh() }) {
-                Icon(Icons.Default.Refresh, null)
-                Text("تحديث")
+
+    val filtered = entries.filter { entry ->
+        (selectedFilter == "الكل" || entry.kind == selectedFilter) &&
+            entry.title.contains(searchQuery, ignoreCase = true)
+    }
+
+    Column(
+        modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("التنزيلات", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { compact = !compact }) {
+                Icon(if (compact) Icons.Default.ViewAgenda else Icons.Default.ViewModule, contentDescription = "تغيير شكل القائمة", tint = Color.White)
+            }
+            IconButton(onClick = { sortMenu = true }) {
+                Icon(Icons.Default.FilterList, contentDescription = "ترتيب", tint = Color.White)
+            }
+            IconButton(onClick = { refresh() }) {
+                Icon(Icons.Default.Refresh, contentDescription = "تحديث", tint = Color.White)
+            }
+            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                DropdownMenuItem(text = { Text("الأحدث أولاً") }, onClick = { entries = entries; sortMenu = false })
+                DropdownMenuItem(text = { Text("الكل") }, onClick = { selectedFilter = "الكل"; sortMenu = false })
             }
         }
-        if (entries.isEmpty()) {
-            Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.Download, null, tint = Accent, modifier = Modifier.size(34.dp))
-                    Text("ما فيه تحميلات حالياً", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text("التحميلات الجديدة بتظهر هنا.", color = Muted, fontSize = 12.sp)
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text("ابحث في التنزيلات", color = Muted) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+            shape = RoundedCornerShape(18.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Accent,
+                unfocusedBorderColor = Muted.copy(alpha = 0.28f),
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White
+            )
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf("الكل", "صوت", "فيديو", "ملف").forEach { filter ->
+                FilterChip(
+                    selected = selectedFilter == filter,
+                    onClick = { selectedFilter = filter },
+                    label = { Text(filter) }
+                )
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            Surface(color = Panel, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Download, null, tint = Accent, modifier = Modifier.size(38.dp))
+                    Text(if (entries.isEmpty()) "ما فيه تنزيلات حالياً" else "ما حصلنا نتائج", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("الملفات المكتملة والجارية بتظهر هنا.", color = Muted, fontSize = 12.sp)
                 }
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(entries.size) { index ->
-                    val entry = entries[index]
-                    Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(entry.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                            Text(entry.status, color = Accent, fontSize = 12.sp)
-                            if (entry.total > 0L) {
-                                LinearProgressIndicator(
-                                    progress = { (entry.downloaded.toFloat() / entry.total.toFloat()).coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = Accent
-                                )
-                                Text("\${entry.downloaded / 1024} KB / \${entry.total / 1024} KB", color = Muted, fontSize = 11.sp)
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 12.dp),
+                contentPadding = PaddingValues(bottom = 20.dp)
+            ) {
+                items(filtered.size) { index ->
+                    val entry = filtered[index]
+                    Surface(
+                        color = Panel,
+                        shape = RoundedCornerShape(if (compact) 16.dp else 22.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(if (compact) 10.dp else 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (entry.kind == "فيديو" && entry.mediaUri != null) {
+                                DownloadVideoThumb(context, entry.mediaUri, Modifier.size(if (compact) 66.dp else 112.dp))
+                            } else {
+                                Box(
+                                    Modifier.size(if (compact) 66.dp else 112.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF27304B)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        when (entry.kind) {
+                                            "صوت" -> Icons.Default.MusicNote
+                                            "فيديو" -> Icons.Default.PlayArrow
+                                            else -> Icons.Default.InsertDriveFile
+                                        },
+                                        null,
+                                        tint = Accent,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(entry.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = if (compact) 1 else 2)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(entry.kind, color = Muted, fontSize = 11.sp)
+                                    Text("  •  ", color = Muted, fontSize = 11.sp)
+                                    Text(entry.status, color = if (entry.status == "فشل") Color(0xFFFF8A80) else Accent, fontSize = 11.sp)
+                                }
+                                if (entry.total > 0L) {
+                                    LinearProgressIndicator(
+                                        progress = { (entry.downloaded.toFloat() / entry.total.toFloat()).coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = Accent
+                                    )
+                                    Text("${entry.downloaded / 1024} KB / ${entry.total / 1024} KB", color = Muted, fontSize = 10.sp)
+                                }
+                            }
+                            IconButton(onClick = { refresh() }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "المزيد", tint = Muted)
                             }
                         }
                     }
@@ -539,6 +673,54 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+@Composable
+private fun DownloadVideoThumb(context: Context, uri: Uri, modifier: Modifier = Modifier) {
+    var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(uri) {
+        bitmap = withContext(Dispatchers.IO) {
+            runCatching {
+                val retriever = MediaMetadataRetriever()
+                retriever.setDataSource(context, uri)
+                val frame = retriever.getFrameAtTime(1_000_000)
+                retriever.release()
+                frame
+            }.getOrNull()
+        }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap!!.asImageBitmap(),
+            contentDescription = "صورة مصغرة للفيديو",
+            modifier = modifier.clip(RoundedCornerShape(12.dp)),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF27304B)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.PlayArrow, null, tint = Accent, modifier = Modifier.size(30.dp))
+        }
+    }
+}
+
+private fun findVideoUri(context: Context, displayName: String): Uri? {
+    val projection = arrayOf(MediaStore.Video.Media._ID)
+    context.contentResolver.query(
+        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+        projection,
+        "${MediaStore.Video.Media.DISPLAY_NAME}=?",
+        arrayOf(displayName),
+        null
+    )?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID))
+            return ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+        }
+    }
+    return null
 }
 
 @Composable
