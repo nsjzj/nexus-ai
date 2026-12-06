@@ -115,12 +115,18 @@ fun NovaApp(initialSharedUrl: String = "") {
                         NavigationBarItem(
                             selected = selectedTab == 1,
                             onClick = { selectedTab = 1 },
-                            icon = { Icon(Icons.Default.Download, null) },
-                            label = { Text("التحميلات") }
+                            icon = { Icon(Icons.Default.MusicNote, null) },
+                            label = { Text("الموسيقى") }
                         )
                         NavigationBarItem(
                             selected = selectedTab == 2,
                             onClick = { selectedTab = 2 },
+                            icon = { Icon(Icons.Default.Download, null) },
+                            label = { Text("التحميلات") }
+                        )
+                        NavigationBarItem(
+                            selected = selectedTab == 3,
+                            onClick = { selectedTab = 3 },
                             icon = { Icon(Icons.Default.Settings, null) },
                             label = { Text("الإعدادات") }
                         )
@@ -171,7 +177,8 @@ fun NovaApp(initialSharedUrl: String = "") {
                         onTypeChange = { selectedType = it },
                         modifier = Modifier.padding(padding)
                     )
-                    1 -> DownloadsScreen(context, Modifier.padding(padding))
+                    1 -> MusicLibraryScreen(Modifier.padding(padding))
+                    2 -> DownloadsScreen(context, Modifier.padding(padding))
                     else -> SettingsScreen(Modifier.padding(padding))
                 }
             }
