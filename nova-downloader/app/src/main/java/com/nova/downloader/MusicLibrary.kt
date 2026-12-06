@@ -18,10 +18,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -41,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -265,6 +269,28 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
         cropBitmap = null
     }
 
+    val playlistListState = rememberLazyListState()
+
+    fun reorderByDrag(fromKey: String, dragDistance: Float): Boolean {
+        val source = playlistListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == fromKey } ?: return false
+        val targetY = source.offset + source.size / 2 + dragDistance
+        val targetKey = playlistListState.layoutInfo.visibleItemsInfo
+            .firstOrNull { targetY >= it.offset && targetY < it.offset + it.size }
+            ?.key as? String ?: return false
+        if (targetKey == fromKey) return false
+
+        val list = playlists[selectedPlaylist].orEmpty().toMutableList()
+        val fromIndex = list.indexOf(fromKey)
+        val toIndex = list.indexOf(targetKey)
+        if (fromIndex < 0 || toIndex < 0) return false
+
+        val moved = list.removeAt(fromIndex)
+        list.add(toIndex, moved)
+        playlists[selectedPlaylist] = list
+        savePlaylists()
+        return true
+    }
+
     val visibleTracks = when (selectedSection) {
         1 -> tracks.filter { it.isVideo }
         2 -> tracks.filter { it.storageKey in favorites }
@@ -411,6 +437,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
             }
         } else {
             LazyColumn(
+                state = playlistListState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 18.dp)
@@ -445,6 +472,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                                 savePlaylists()
                             }
                         },
+                        onDragReorder = { key, distance -> reorderByDrag(key, distance) },
                         showReorder = selectedSection == 3
                     )
                 }
@@ -520,12 +548,30 @@ private fun AudioTrackRow(
     onAdd: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
+    onDragReorder: (String, Float) -> Boolean,
     showReorder: Boolean
 ) {
     Surface(
         color = if (isCurrent) Color(0xFF222B49) else Color(0xFF151D31),
         shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onPlay)
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(track.storageKey, showReorder) {
+                if (showReorder) {
+                    var dragDistance = 0f
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { dragDistance = 0f },
+                        onDragEnd = { dragDistance = 0f },
+                        onDragCancel = { dragDistance = 0f },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            dragDistance += dragAmount.y
+                            if (onDragReorder(track.storageKey, dragDistance)) dragDistance = 0f
+                        }
+                    )
+                }
+            }
+            .clickable(onClick = onPlay)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
