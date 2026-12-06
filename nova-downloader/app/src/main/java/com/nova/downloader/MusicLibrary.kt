@@ -72,13 +72,26 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova_music_library", Context.MODE_PRIVATE) }
     var tracks by remember { mutableStateOf<List<NovaAudioTrack>>(emptyList()) }
-    var permissionGranted by remember {
+    var audioPermissionGranted by remember {
         mutableStateOf(
             context.checkSelfPermission(
                 if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
                 else Manifest.permission.READ_EXTERNAL_STORAGE
             ) == PackageManager.PERMISSION_GRANTED
         )
+    }
+    var videoPermissionGranted by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= 33)
+                context.checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+            else audioPermissionGranted
+        )
+    }
+    val requestedMediaPermissions = remember {
+        if (Build.VERSION.SDK_INT >= 33) arrayOf(
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_MEDIA_VIDEO
+        ) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
     var scanning by remember { mutableStateOf(false) }
     var selectedSection by remember { mutableIntStateOf(0) }
@@ -127,10 +140,15 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        permissionGranted = granted
-        if (granted) scanAudio()
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        audioPermissionGranted = results[Manifest.permission.READ_MEDIA_AUDIO]
+            ?: results[Manifest.permission.READ_EXTERNAL_STORAGE]
+            ?: audioPermissionGranted
+        videoPermissionGranted = if (Build.VERSION.SDK_INT >= 33) {
+            results[Manifest.permission.READ_MEDIA_VIDEO] ?: videoPermissionGranted
+        } else audioPermissionGranted
+        if (audioPermissionGranted) scanAudio()
     }
 
     val coverPicker = rememberLauncherForActivityResult(
@@ -149,7 +167,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
 
     LaunchedEffect(scanning) {
         if (!scanning) return@LaunchedEffect
-        tracks = withContext(Dispatchers.IO) { queryLocalMedia(context) }
+        tracks = withContext(Dispatchers.IO) { queryLocalMedia(context, videoPermissionGranted) }
         scanning = false
     }
 
@@ -251,7 +269,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                 Text("مكتبتي الموسيقية", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                 Text("${tracks.count { !it.isVideo }} صوت • ${tracks.count { it.isVideo }} فيديو على الجهاز", color = Color(0xFF9AA6C2), fontSize = 12.sp)
             }
-            IconButton(onClick = { if (permissionGranted) scanAudio() else permissionLauncher.launch(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE) }) {
+            IconButton(onClick = { if (audioPermissionGranted) scanAudio() else permissionLauncher.launch(requestedMediaPermissions) }) {
                 Icon(Icons.Default.Refresh, contentDescription = "تحديث", tint = Color.White)
             }
         }
@@ -339,18 +357,18 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
             }
         }
 
-        if (!permissionGranted) {
+        if (!audioPermissionGranted) {
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Color(0xFF7C8CFF), modifier = Modifier.size(52.dp))
-                Text("اسمح للتطبيق بقراءة ملفات الصوت", color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text("بنستخدم الإذن لعرض الأغاني الموجودة على جهازك فقط.", color = Color(0xFF9AA6C2), fontSize = 12.sp)
+                Text("اسمح للتطبيق بقراءة الصوتيات والفيديوهات", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("نستخدم الإذن لعرض وسائط جهازك داخل المكتبة فقط.", color = Color(0xFF9AA6C2), fontSize = 12.sp)
                 Button(onClick = {
-                    permissionLauncher.launch(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE)
-                }) { Text("السماح بالوصول للصوتيات") }
+                    permissionLauncher.launch(requestedMediaPermissions)
+                }) { Text("السماح بالوصول للوسائط") }
             }
         } else if (scanning) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -433,7 +451,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                     }
                     newPlaylistName = ""
                     showCreatePlaylist = false
-                    selectedSection = 2
+                    selectedSection = 3
                 }) { Text("إنشاء") }
             },
             dismissButton = { TextButton(onClick = { showCreatePlaylist = false }) { Text("إلغاء") } }
@@ -528,7 +546,7 @@ private fun Artwork(bitmap: Bitmap?, modifier: Modifier = Modifier) {
     }
 }
 
-private fun queryLocalMedia(context: Context): List<NovaAudioTrack> {
+private fun queryLocalMedia(context: Context, includeVideos: Boolean): List<NovaAudioTrack> {
     val tracks = mutableListOf<NovaAudioTrack>()
     val audioProjection = arrayOf(
         MediaStore.Audio.Media._ID,
@@ -561,18 +579,19 @@ private fun queryLocalMedia(context: Context): List<NovaAudioTrack> {
         }
     }
 
-    val videoProjection = arrayOf(
-        MediaStore.Video.Media._ID,
-        MediaStore.Video.Media.TITLE,
-        MediaStore.Video.Media.DURATION
-    )
-    context.contentResolver.query(
-        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-        videoProjection,
-        null,
-        null,
-        "${MediaStore.Video.Media.DATE_ADDED} DESC"
-    )?.use { cursor ->
+    if (includeVideos) {
+        val videoProjection = arrayOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.TITLE,
+            MediaStore.Video.Media.DURATION
+        )
+        context.contentResolver.query(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            videoProjection,
+            null,
+            null,
+            "${MediaStore.Video.Media.DATE_ADDED} DESC"
+        )?.use { cursor ->
         val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
         val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
         val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
@@ -589,6 +608,7 @@ private fun queryLocalMedia(context: Context): List<NovaAudioTrack> {
                 )
             )
         }
+    }
     }
     return tracks
 }
