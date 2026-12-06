@@ -1,0 +1,12 @@
+{
+  "name": "Nova Downloader",
+  "short_name": "Nova",
+  "description": "Mobile media downloader",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101114",
+  "theme_color": "#101114",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": []
+}
