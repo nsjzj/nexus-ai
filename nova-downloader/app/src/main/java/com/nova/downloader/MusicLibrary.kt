@@ -1,0 +1,600 @@
+package com.nova.downloader
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Rect
+import android.media.AudioAttributes
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+
+private data class NovaAudioTrack(
+    val id: Long,
+    val uri: Uri,
+    val title: String,
+    val artist: String,
+    val duration: Long
+)
+
+@Composable
+fun MusicLibraryScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("nova_music_library", Context.MODE_PRIVATE) }
+    var tracks by remember { mutableStateOf<List<NovaAudioTrack>>(emptyList()) }
+    var permissionGranted by remember {
+        mutableStateOf(
+            context.checkSelfPermission(
+                if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+                else Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var scanning by remember { mutableStateOf(false) }
+    var selectedSection by remember { mutableIntStateOf(0) }
+    var currentTrack by remember { mutableStateOf<NovaAudioTrack?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var customCoverPath by remember { mutableStateOf<String?>(null) }
+    var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var cropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var cropZoom by remember { mutableFloatStateOf(1f) }
+    var showCreatePlaylist by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var selectedPlaylist by remember { mutableStateOf("قائمتي") }
+    val favorites = remember {
+        mutableStateListOf<String>().apply {
+            addAll(prefs.getStringSet("favorites", emptySet()) ?: emptySet())
+        }
+    }
+    val initialPlaylists = remember { readPlaylists(prefs.getString("playlists_json", null)) }
+    val playlists = remember {
+        mutableStateMapOf<String, List<String>>().apply {
+            initialPlaylists.forEach { (name, ids) -> put(name, ids) }
+        }
+    }
+    val player = remember {
+        MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build()
+            )
+            setOnCompletionListener { isPlaying = false }
+            setOnErrorListener { _, _, _ ->
+                isPlaying = false
+                true
+            }
+        }
+    }
+
+    fun savePlaylists() {
+        prefs.edit().putString("playlists_json", writePlaylists(playlists)).apply()
+    }
+
+    fun scanAudio() {
+        scanning = true
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        permissionGranted = granted
+        if (granted) scanAudio()
+    }
+
+    val coverPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val bitmap = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            if (bitmap != null) {
+                cropBitmap = bitmap
+                cropZoom = 1f
+            }
+        }
+    }
+
+    LaunchedEffect(scanning) {
+        if (!scanning) return@LaunchedEffect
+        tracks = withContext(Dispatchers.IO) { queryAudio(context) }
+        scanning = false
+    }
+
+    LaunchedEffect(currentTrack?.id) {
+        val track = currentTrack ?: return@LaunchedEffect
+        customCoverPath = prefs.getString("cover_${track.id}", null)
+        coverBitmap = withContext(Dispatchers.IO) {
+            customCoverPath?.let { path -> BitmapFactory.decodeFile(path) }
+                ?: readEmbeddedArtwork(context, track.uri)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { player.stop() }
+            player.release()
+        }
+    }
+
+    fun playTrack(track: NovaAudioTrack) {
+        currentTrack = track
+        isPlaying = false
+        runCatching {
+            player.reset()
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build()
+            )
+            player.setDataSource(context, track.uri)
+            player.setOnPreparedListener {
+                it.start()
+                isPlaying = true
+            }
+            player.prepareAsync()
+        }
+    }
+
+    fun saveFavorite(track: NovaAudioTrack) {
+        val id = track.id.toString()
+        if (favorites.contains(id)) favorites.remove(id) else favorites.add(id)
+        prefs.edit().putStringSet("favorites", favorites.toSet()).apply()
+    }
+
+    fun addToPlaylist(track: NovaAudioTrack) {
+        val current = playlists[selectedPlaylist].orEmpty()
+        if (track.id.toString() !in current) {
+            playlists[selectedPlaylist] = current + track.id.toString()
+            savePlaylists()
+        }
+    }
+
+    fun saveCover() {
+        val bitmap = cropBitmap ?: return
+        val track = currentTrack ?: return
+        val side = (minOf(bitmap.width, bitmap.height) / cropZoom).toInt().coerceAtLeast(1)
+        val left = (bitmap.width - side) / 2
+        val top = (bitmap.height - side) / 2
+        val square = Bitmap.createBitmap(bitmap, left, top, side, side)
+        val folder = File(context.filesDir, "covers").apply { mkdirs() }
+        val file = File(folder, "audio_${track.id}.jpg")
+        FileOutputStream(file).use { square.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        prefs.edit().putString("cover_${track.id}", file.absolutePath).apply()
+        customCoverPath = file.absolutePath
+        coverBitmap = square
+        cropBitmap = null
+    }
+
+    val visibleTracks = when (selectedSection) {
+        1 -> tracks.filter { it.id.toString() in favorites }
+        2 -> {
+            val ids = playlists[selectedPlaylist].orEmpty()
+            ids.mapNotNull { id -> tracks.firstOrNull { it.id.toString() == id } }
+        }
+        else -> tracks
+    }
+
+    Column(
+        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text("مكتبتي الموسيقية", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("${tracks.size} ملف صوتي على الجهاز", color = Color(0xFF9AA6C2), fontSize = 12.sp)
+            }
+            IconButton(onClick = { if (permissionGranted) scanAudio() else permissionLauncher.launch(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE) }) {
+                Icon(Icons.Default.Refresh, contentDescription = "تحديث", tint = Color.White)
+            }
+        }
+
+        if (currentTrack != null) {
+            val topColor = remember(coverBitmap) { sampleColor(coverBitmap, 0.32f, 0.28f) }
+            val bottomColor = remember(coverBitmap) { sampleColor(coverBitmap, 0.72f, 0.72f) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.verticalGradient(listOf(topColor, bottomColor, Color(0xFF10121D))))
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                        Icon(Icons.Default.Image, contentDescription = null)
+                        Spacer(Modifier.width(5.dp))
+                        Text(if (customCoverPath == null) "اختيار صورة الغلاف" else "تغيير صورة الغلاف")
+                    }
+                }
+                Artwork(bitmap = coverBitmap, modifier = Modifier.size(190.dp))
+                Spacer(Modifier.height(12.dp))
+                Text(currentTrack?.title.orEmpty(), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(currentTrack?.artist?.takeIf { it.isNotBlank() } ?: "ملف صوتي من جهازك", color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { currentTrack?.let { saveFavorite(it) } }) {
+                        Icon(
+                            if (currentTrack?.id?.toString() in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = "المفضلة",
+                            tint = if (currentTrack?.id?.toString() in favorites) Color(0xFFFF6F91) else Color.White
+                        )
+                    }
+                    IconButton(onClick = {
+                        if (player.isPlaying) {
+                            player.pause()
+                            isPlaying = false
+                        } else if (currentTrack != null) {
+                            if (player.currentPosition > 0) {
+                                player.start()
+                                isPlaying = true
+                            } else currentTrack?.let { playTrack(it) }
+                        }
+                    }) {
+                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "تشغيل", tint = Color.White, modifier = Modifier.size(42.dp))
+                    }
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            listOf("الأغاني", "المفضلة", "قوائم التشغيل").forEachIndexed { index, label ->
+                FilterChip(
+                    selected = selectedSection == index,
+                    onClick = { selectedSection = index },
+                    label = { Text(label) }
+                )
+            }
+        }
+
+        if (selectedSection == 2) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                var menuExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(onClick = { menuExpanded = true }) { Text(selectedPlaylist) }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        playlists.keys.forEach { name ->
+                            DropdownMenuItem(text = { Text(name) }, onClick = {
+                                selectedPlaylist = name
+                                menuExpanded = false
+                            })
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { showCreatePlaylist = true }) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Text("قائمة جديدة")
+                }
+            }
+        }
+
+        if (!permissionGranted) {
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Color(0xFF7C8CFF), modifier = Modifier.size(52.dp))
+                Text("اسمح للتطبيق بقراءة ملفات الصوت", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("بنستخدم الإذن لعرض الأغاني الموجودة على جهازك فقط.", color = Color(0xFF9AA6C2), fontSize = 12.sp)
+                Button(onClick = {
+                    permissionLauncher.launch(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE)
+                }) { Text("السماح بالوصول للصوتيات") }
+            }
+        } else if (scanning) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color(0xFF7C8CFF))
+            }
+        } else if (visibleTracks.isEmpty()) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Text(
+                    when (selectedSection) {
+                        1 -> "ما أضفت أي صوت للمفضلة بعد"
+                        2 -> "القائمة فاضية. أضف لها أصوات من تبويب الأغاني"
+                        else -> "ما لقينا ملفات صوتية على الجهاز"
+                    },
+                    color = Color(0xFF9AA6C2)
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 18.dp)
+            ) {
+                items(visibleTracks, key = { it.id }) { track ->
+                    AudioTrackRow(
+                        track = track,
+                        isFavorite = track.id.toString() in favorites,
+                        isCurrent = currentTrack?.id == track.id,
+                        onPlay = { playTrack(track) },
+                        onFavorite = { saveFavorite(track) },
+                        onAdd = { addToPlaylist(track) },
+                        onMoveUp = {
+                            val list = playlists[selectedPlaylist].orEmpty().toMutableList()
+                            val index = list.indexOf(track.id.toString())
+                            if (index > 0) {
+                                val previous = list[index - 1]
+                                list[index - 1] = list[index]
+                                list[index] = previous
+                                playlists[selectedPlaylist] = list
+                                savePlaylists()
+                            }
+                        },
+                        onMoveDown = {
+                            val list = playlists[selectedPlaylist].orEmpty().toMutableList()
+                            val index = list.indexOf(track.id.toString())
+                            if (index >= 0 && index < list.lastIndex) {
+                                val next = list[index + 1]
+                                list[index + 1] = list[index]
+                                list[index] = next
+                                playlists[selectedPlaylist] = list
+                                savePlaylists()
+                            }
+                        },
+                        showReorder = selectedSection == 2
+                    )
+                }
+            }
+        }
+    }
+
+    if (showCreatePlaylist) {
+        AlertDialog(
+            onDismissRequest = { showCreatePlaylist = false },
+            title = { Text("إنشاء قائمة تشغيل") },
+            text = {
+                OutlinedTextField(
+                    value = newPlaylistName,
+                    onValueChange = { newPlaylistName = it },
+                    label = { Text("اسم القائمة") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = newPlaylistName.trim()
+                    if (name.isNotBlank() && name !in playlists.keys) {
+                        playlists[name] = emptyList()
+                        selectedPlaylist = name
+                        savePlaylists()
+                    }
+                    newPlaylistName = ""
+                    showCreatePlaylist = false
+                    selectedSection = 2
+                }) { Text("إنشاء") }
+            },
+            dismissButton = { TextButton(onClick = { showCreatePlaylist = false }) { Text("إلغاء") } }
+        )
+    }
+
+    cropBitmap?.let { source ->
+        AlertDialog(
+            onDismissRequest = { cropBitmap = null },
+            title = { Text("تعديل صورة الغلاف") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            bitmap = source.asImageBitmap(),
+                            contentDescription = "معاينة القص",
+                            modifier = Modifier.fillMaxSize(cropZoom),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                    Text("كبّر الصورة لين تضبط داخل المربع", fontSize = 12.sp)
+                    Slider(value = cropZoom, onValueChange = { cropZoom = it }, valueRange = 1f..2.5f)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { saveCover() }) { Text("حفظ الغلاف") }
+            },
+            dismissButton = { TextButton(onClick = { cropBitmap = null }) { Text("إلغاء") } }
+        )
+    }
+}
+
+@Composable
+private fun AudioTrackRow(
+    track: NovaAudioTrack,
+    isFavorite: Boolean,
+    isCurrent: Boolean,
+    onPlay: () -> Unit,
+    onFavorite: () -> Unit,
+    onAdd: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    showReorder: Boolean
+) {
+    Surface(
+        color = if (isCurrent) Color(0xFF222B49) else Color(0xFF151D31),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onPlay)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Color(0xFF8795FF), modifier = Modifier.size(32.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist.ifBlank { "ملف صوتي" }, color = Color(0xFF9AA6C2), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (showReorder) {
+                IconButton(onClick = onMoveUp) { Icon(Icons.Default.ArrowUpward, contentDescription = "للأعلى", tint = Color.White) }
+                IconButton(onClick = onMoveDown) { Icon(Icons.Default.ArrowDownward, contentDescription = "للأسفل", tint = Color.White) }
+            } else {
+                IconButton(onClick = onAdd) { Icon(Icons.Default.PlaylistAdd, contentDescription = "إضافة إلى القائمة", tint = Color.White) }
+            }
+            IconButton(onClick = onFavorite) {
+                Icon(if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = "المفضلة", tint = if (isFavorite) Color(0xFFFF6F91) else Color(0xFFADB7D0))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Artwork(bitmap: Bitmap?, modifier: Modifier = Modifier) {
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "غلاف الصوت",
+            modifier = modifier.clip(RoundedCornerShape(14.dp)),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            modifier = modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF34384A)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = Color(0xFFADB7D0), modifier = Modifier.size(58.dp))
+        }
+    }
+}
+
+private fun queryAudio(context: Context): List<NovaAudioTrack> {
+    val tracks = mutableListOf<NovaAudioTrack>()
+    val projection = arrayOf(
+        MediaStore.Audio.Media._ID,
+        MediaStore.Audio.Media.TITLE,
+        MediaStore.Audio.Media.ARTIST,
+        MediaStore.Audio.Media.DURATION
+    )
+    val cursor = context.contentResolver.query(
+        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+        projection,
+        "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+        null,
+        "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+    )
+    cursor?.use {
+        val idCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+        val titleCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+        val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+        val durationCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+        while (it.moveToNext()) {
+            val id = it.getLong(idCol)
+            tracks.add(
+                NovaAudioTrack(
+                    id = id,
+                    uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                    title = it.getString(titleCol) ?: "صوت بدون عنوان",
+                    artist = it.getString(artistCol)?.takeIf { name -> name != "<unknown>" } ?: "",
+                    duration = it.getLong(durationCol)
+                )
+            )
+        }
+    }
+    return tracks
+}
+
+private fun readEmbeddedArtwork(context: Context, uri: Uri): Bitmap? {
+    return runCatching {
+        val retriever = MediaMetadataRetriever()
+        retriever.setDataSource(context, uri)
+        val bytes = retriever.embeddedPicture
+        retriever.release()
+        bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+    }.getOrNull()
+}
+
+private fun sampleColor(bitmap: Bitmap?, xRatio: Float, yRatio: Float): Color {
+    if (bitmap == null) return Color(0xFF29314B)
+    val x = (bitmap.width * xRatio).toInt().coerceIn(0, bitmap.width - 1)
+    val y = (bitmap.height * yRatio).toInt().coerceIn(0, bitmap.height - 1)
+    val pixel = bitmap.getPixel(x, y)
+    return Color(
+        red = android.graphics.Color.red(pixel),
+        green = android.graphics.Color.green(pixel),
+        blue = android.graphics.Color.blue(pixel),
+        alpha = 255
+    )
+}
+
+private fun readPlaylists(raw: String?): MutableMap<String, List<String>> {
+    val result = linkedMapOf<String, List<String>>()
+    if (!raw.isNullOrBlank()) {
+        runCatching {
+            val json = JSONObject(raw)
+            json.keys().forEach { key ->
+                val array = json.optJSONArray(key) ?: JSONArray()
+                result[key] = (0 until array.length()).mapNotNull { index -> array.optString(index).takeIf { it.isNotBlank() } }
+            }
+        }
+    }
+    if (result.isEmpty()) result["قائمتي"] = emptyList()
+    return result
+}
+
+private fun writePlaylists(playlists: Map<String, List<String>>): String {
+    val json = JSONObject()
+    playlists.forEach { (name, ids) ->
+        val array = JSONArray()
+        ids.forEach { array.put(it) }
+        json.put(name, array)
+    }
+    return json.toString()
+}
