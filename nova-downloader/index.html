@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101114"><meta name="description" content="Nova Downloader — مدير تحميل الوسائط">
+<link rel="manifest" href="/manifest.json"><link rel="stylesheet" href="/styles.css">
+<title>Nova Downloader</title>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+  <a class="brand" href="#"><span class="brand-icon">N</span><span><b>NOVA</b><small>DOWNLOADER</small></span></a>
+  <button class="nav active" data-page="home"><span>⌂</span><label data-i18n="home">الرئيسية</label></button>
+  <button class="nav" data-page="downloads"><span>⇩</span><label data-i18n="downloads">التحميلات</label><i id="count">0</i></button>
+  <button class="nav" data-page="library"><span>▤</span><label data-i18n="library">المكتبة</label></button>
+  <div class="side-bottom"><span class="engine-dot"></span><span data-i18n="engine">محرك yt-dlp</span><small id="engineStatus">...</small></div>
+</aside>
+<main>
+<header><div><span class="eyebrow">NOVA / <span id="crumb">الرئيسية</span></span><h1 id="pageTitle">حمّل اللي تحتاجه.</h1></div><div class="header-actions"><button id="langBtn" class="ghost">EN</button><button id="themeBtn" class="round">☼</button></div></header>
+<section id="homePage" class="page">
+  <div class="hero"><div class="hero-copy"><span class="tag">✦ SMART MEDIA DOWNLOADER</span><h2 data-i18n="heroTitle">كل وسائطك،<br><em>في مكان واحد.</em></h2><p data-i18n="heroSub">ألصق الرابط، اختر الجودة، وابدأ التحميل.</p></div><div class="orb"><span>↓</span></div></div>
+  <div class="download-card"><label data-i18n="linkLabel">رابط الفيديو أو الصوت</label><div class="url-row"><input id="url" type="url" placeholder="https://..." autocomplete="url"><button id="pasteBtn" class="paste">▣ <span data-i18n="paste">لصق</span></button><button id="inspectBtn" class="primary"><span data-i18n="inspect">فحص الرابط</span><b>↗</b></button></div><p class="hint" data-i18n="hint">حمّل المحتوى الذي تملكه أو لديك إذن بحفظه فقط.</p></div>
+  <div id="mediaCard" class="media-card hidden"><img id="thumb" alt=""><div class="media-info"><span class="tag" data-i18n="ready">جاهز للتحميل</span><h3 id="mediaTitle"></h3><p id="mediaMeta"></p></div><div class="format-area"><label data-i18n="format">الجودة والصيغة</label><select id="format"></select><button id="downloadBtn" class="primary full" data-i18n="start">ابدأ التحميل ↓</button></div></div>
+  <div class="section-head"><div><span class="eyebrow" data-i18n="overview">OVERVIEW</span><h3 data-i18n="recent">آخر التحميلات</h3></div><button class="text-btn" data-goto="downloads" data-i18n="seeAll">عرض الكل ←</button></div>
+  <div id="recentJobs" class="jobs empty">لا توجد تحميلات بعد.</div>
+</section>
+<section id="downloadsPage" class="page hidden"><div class="section-head"><div><span class="eyebrow">DOWNLOAD MANAGER</span><h3 data-i18n="allDownloads">كل التحميلات</h3></div></div><div id="allJobs" class="jobs empty">لا توجد تحميلات بعد.</div></section>
+<section id="libraryPage" class="page hidden"><div class="section-head"><div><span class="eyebrow">YOUR MEDIA</span><h3 data-i18n="yourFiles">ملفاتك المحفوظة</h3></div><button id="refreshFiles" class="text-btn" data-i18n="refresh">تحديث ↻</button></div><div id="files" class="file-grid empty">لا توجد ملفات محفوظة.</div></section>
+<footer><span>NOVA DOWNLOADER</span><span data-i18n="footer">استخدمه بمسؤولية واحترم حقوق النشر وشروط المصادر.</span></footer>
+</main></div>
+<div id="toast" class="toast"></div>
+<script src="/app.js"></script>
+</body></html>
