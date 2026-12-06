@@ -39,7 +39,7 @@ object YtDlpDownloader {
                     downloadSegment(
                         url = url,
                         folder = folder,
-                        template = File(folder, "audio.%(ext)s").absolutePath,
+                        template = File(folder, "%(title).120B.%(ext)s").absolutePath,
                         format = "bestaudio",
                         progressScale = 1f,
                         progressOffset = 0f,
