@@ -56,6 +56,7 @@ fun NovaApp() {
     var isDownloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
     var downloadStatus by remember { mutableStateOf("جاري تجهيز محرك التنزيل...") }
+    var selectedQuality by remember { mutableStateOf("أفضل جودة متاحة") }
 
     LaunchedEffect(Unit) {
         try {
@@ -121,6 +122,7 @@ fun NovaApp() {
                                 YtDlpDownloader.download(
                                     context = context,
                                     url = url.trim(),
+                                    maxHeight = selectedQuality.substringBefore("p").toIntOrNull(),
                                     onProgress = { value, eta ->
                                         downloadProgress = value
                                         downloadStatus = if (eta > 0) "جارٍ التنزيل — الوقت المتبقي تقريباً $eta ثانية" else "جارٍ التنزيل..."
@@ -139,6 +141,8 @@ fun NovaApp() {
                         isDownloading = isDownloading,
                         downloadProgress = downloadProgress,
                         downloadStatus = downloadStatus,
+                        selectedQuality = selectedQuality,
+                        onQualityChange = { selectedQuality = it },
                         modifier = Modifier.padding(padding)
                     )
                     1 -> DownloadsScreen(context, Modifier.padding(padding))
@@ -158,6 +162,8 @@ private fun HomeScreen(
     isDownloading: Boolean,
     downloadProgress: Float?,
     downloadStatus: String,
+    selectedQuality: String,
+    onQualityChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -198,6 +204,40 @@ private fun HomeScreen(
                             )
                         )
                     }
+                    var qualityMenuExpanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(
+                        expanded = qualityMenuExpanded,
+                        onExpandedChange = { qualityMenuExpanded = !qualityMenuExpanded }
+                    ) {
+                        OutlinedTextField(
+                            value = selectedQuality,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("جودة الفيديو") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = qualityMenuExpanded) },
+                            modifier = Modifier.menuAnchor().fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Accent,
+                                unfocusedBorderColor = Muted.copy(alpha = 0.35f),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            )
+                        )
+                        ExposedDropdownMenu(
+                            expanded = qualityMenuExpanded,
+                            onDismissRequest = { qualityMenuExpanded = false }
+                        ) {
+                            listOf("أفضل جودة متاحة", "144p", "240p", "360p", "480p", "720p", "1080p", "1440p", "2160p").forEach { quality ->
+                                DropdownMenuItem(
+                                    text = { Text(quality) },
+                                    onClick = {
+                                        onQualityChange(quality)
+                                        qualityMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
                     Button(
                         onClick = onDownload,
                         enabled = url.isNotBlank() && engineReady && !isDownloading,
@@ -222,7 +262,7 @@ private fun HomeScreen(
                         lineHeight = 18.sp
                     )
                     Text(
-                        "يدعم روابط الملفات المباشرة وروابط الفيديو العامة المتوافقة. بعض المواقع قد لا تعمل، ولا يتم تجاوز DRM أو قيود الوصول.",
+                        "اختر الحد الأعلى للجودة قبل التنزيل. الجودة الفعلية تعتمد على الصيغ المتاحة للفيديو؛ بعض الجودات العالية قد لا تعمل إذا كانت تحتاج دمج مسار الصوت مع الفيديو. لا يتم تجاوز DRM أو قيود الوصول.",
                         color = Muted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
