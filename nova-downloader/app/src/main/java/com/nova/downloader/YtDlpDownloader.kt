@@ -49,7 +49,7 @@ object YtDlpDownloader {
                     val videoFile = downloadSegment(
                         url = url,
                         folder = folder,
-                        template = File(folder, "video.%(ext)s").absolutePath,
+                        template = File(folder, "video_%(title).120B.%(ext)s").absolutePath,
                         format = selectedFormat?.formatId ?: "bestvideo[height<=2160]",
                         progressScale = if (selectedFormat?.hasAudio == true) 1f else 0.5f,
                         progressOffset = 0f,
@@ -57,12 +57,17 @@ object YtDlpDownloader {
                     )
 
                     if (selectedFormat?.hasAudio == true) {
-                        videoFile
+                        val namedVideo = File(folder, videoFile.name.removePrefix("video_"))
+                        if (!videoFile.renameTo(namedVideo)) {
+                            videoFile.copyTo(namedVideo, overwrite = true)
+                            videoFile.delete()
+                        }
+                        namedVideo
                     } else {
                         val audioFile = downloadSegment(
                             url = url,
                             folder = folder,
-                            template = File(folder, "audio.%(ext)s").absolutePath,
+                            template = File(folder, "audio_%(title).120B.%(ext)s").absolutePath,
                             format = "bestaudio",
                             progressScale = 0.5f,
                             progressOffset = 50f,
@@ -70,7 +75,8 @@ object YtDlpDownloader {
                         )
 
                         main.post { onProgress(98f, 0L) }
-                        val merged = File(folder, "Nova-video.mkv")
+                        val videoTitle = videoFile.name.removePrefix("video_").substringBeforeLast('.', "video")
+                        val merged = File(folder, "$videoTitle.mkv")
                         val command = "-y -i ${quote(videoFile.absolutePath)} -i ${quote(audioFile.absolutePath)} " +
                             "-map 0:v:0 -map 1:a:0 -c copy ${quote(merged.absolutePath)}"
                         val session = FFmpegKit.execute(command)
