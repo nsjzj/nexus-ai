@@ -135,6 +135,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
     var cropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var cropZoom by remember { mutableFloatStateOf(1f) }
     var showCoverActions by remember { mutableStateOf(false) }
+    var coverTargetTrack by remember { mutableStateOf<NovaAudioTrack?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
     var selectedPlaylist by remember { mutableStateOf("قائمتي") }
@@ -280,7 +281,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
 
     fun saveCover() {
         val bitmap = cropBitmap ?: return
-        val track = currentTrack?.takeIf { it.isMp3 } ?: return
+        val track = coverTargetTrack?.takeIf { it.isMp3 } ?: return
         val side = (minOf(bitmap.width, bitmap.height) / cropZoom).toInt().coerceAtLeast(1)
         val left = (bitmap.width - side) / 2
         val top = (bitmap.height - side) / 2
@@ -289,8 +290,11 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
         val file = File(folder, "audio_${track.id}.jpg")
         FileOutputStream(file).use { square.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         prefs.edit().putString("cover_${track.id}", file.absolutePath).apply()
-        customCoverPath = file.absolutePath
-        coverBitmap = square
+        if (currentTrack?.id == track.id) {
+            customCoverPath = file.absolutePath
+            coverBitmap = square
+        }
+        coverTargetTrack = null
         cropBitmap = null
     }
 
@@ -361,7 +365,10 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
             ) {
                 if (currentTrack?.isMp3 == true) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                        TextButton(onClick = {
+                            coverTargetTrack = currentTrack
+                            coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }) {
                             Icon(Icons.Default.Image, contentDescription = null)
                             Spacer(Modifier.width(5.dp))
                             Text(if (customCoverPath == null) "اختيار صورة الغلاف" else "تغيير صورة الغلاف")
@@ -519,6 +526,10 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                         isFavorite = track.storageKey in favorites,
                         isCurrent = currentTrack?.id == track.id && !track.isVideo,
                         onPlay = { playTrack(track) },
+                        onCoverLongPress = {
+                            coverTargetTrack = track
+                            showCoverActions = true
+                        },
                         onFavorite = { saveFavorite(track) },
                         onAdd = { addToPlaylist(track) },
                         onMoveUp = {
@@ -551,9 +562,9 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    if (showCoverActions && currentTrack?.isMp3 == true) {
+    if (showCoverActions && coverTargetTrack?.isMp3 == true) {
         AlertDialog(
-            onDismissRequest = { showCoverActions = false },
+            onDismissRequest = { showCoverActions = false; coverTargetTrack = null },
             title = { Text("صورة الغلاف") },
             text = { Text("غيّر صورة هذا الملف أو ارجع للغلاف الأصلي إن كان موجوداً.") },
             confirmButton = {
@@ -569,17 +580,20 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
             dismissButton = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
-                        val track = currentTrack
+                        val track = coverTargetTrack
                         if (track != null) {
                             prefs.edit().remove("cover_${track.id}").apply()
-                            customCoverPath = null
-                            coverBitmap = readEmbeddedArtwork(context, track.uri)
+                            if (currentTrack?.id == track.id) {
+                                customCoverPath = null
+                                coverBitmap = readEmbeddedArtwork(context, track.uri)
+                            }
                         }
+                        coverTargetTrack = null
                         showCoverActions = false
                     }, enabled = customCoverPath != null) {
                         Text("إزالة الصورة")
                     }
-                    TextButton(onClick = { showCoverActions = false }) {
+                    TextButton(onClick = { showCoverActions = false; coverTargetTrack = null }) {
                         Text("إلغاء")
                     }
                 }
@@ -680,12 +694,14 @@ private fun TrackArtwork(track: NovaAudioTrack, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AudioTrackRow(
     track: NovaAudioTrack,
     isFavorite: Boolean,
     isCurrent: Boolean,
     onPlay: () -> Unit,
+    onCoverLongPress: () -> Unit,
     onFavorite: () -> Unit,
     onAdd: () -> Unit,
     onMoveUp: () -> Unit,
@@ -718,7 +734,13 @@ private fun AudioTrackRow(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TrackArtwork(track = track, modifier = Modifier.size(54.dp))
+            TrackArtwork(
+                track = track,
+                modifier = Modifier.size(54.dp).combinedClickable(
+                    onClick = onPlay,
+                    onLongClick = { if (track.isMp3) onCoverLongPress() }
+                )
+            )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
