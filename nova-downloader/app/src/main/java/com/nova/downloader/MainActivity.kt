@@ -29,6 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.os.Build
+import android.provider.MediaStore
 
 private val Bg = Color(0xFF0B1020)
 private val Panel = Color(0xFF151D31)
@@ -46,8 +50,23 @@ class MainActivity : ComponentActivity() {
 fun NovaApp() {
     var url by remember { mutableStateOf("") }
     var selectedTab by remember { mutableStateOf(0) }
-    var started by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
+    var engineReady by remember { mutableStateOf(false) }
+    var engineError by remember { mutableStateOf<String?>(null) }
+    var isDownloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf<Float?>(null) }
+    var downloadStatus by remember { mutableStateOf("جاري تجهيز محرك التنزيل...") }
+
+    LaunchedEffect(Unit) {
+        try {
+            withContext(Dispatchers.IO) { YtDlpDownloader.initialize(context.applicationContext) }
+            engineReady = true
+            downloadStatus = "محرك التنزيل جاهز"
+        } catch (error: Exception) {
+            engineError = error.message ?: "تعذر تشغيل محرك التنزيل"
+            downloadStatus = engineError ?: "تعذر تشغيل محرك التنزيل"
+        }
+    }
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -89,13 +108,37 @@ fun NovaApp() {
                         url = url,
                         onUrlChange = { url = it },
                         onDownload = {
-                            val result = startDirectDownload(context, url)
-                            Toast.makeText(context, result, Toast.LENGTH_LONG).show()
-                            if (result.startsWith("بدأ")) {
-                                started += 1
-                                url = ""
+                            if (!engineReady) {
+                                Toast.makeText(context, engineError ?: "انتظر حتى يجهز محرك التنزيل", Toast.LENGTH_LONG).show()
+                            } else if (isDirectFileUrl(url)) {
+                                val result = startDirectDownload(context, url)
+                                Toast.makeText(context, result, Toast.LENGTH_LONG).show()
+                                if (result.startsWith("بدأ")) url = ""
+                            } else {
+                                isDownloading = true
+                                downloadProgress = 0f
+                                downloadStatus = "جاري بدء التنزيل..."
+                                YtDlpDownloader.download(
+                                    context = context,
+                                    url = url.trim(),
+                                    onProgress = { value, eta ->
+                                        downloadProgress = value
+                                        downloadStatus = if (eta > 0) "جارٍ التنزيل — الوقت المتبقي تقريباً $eta ثانية" else "جارٍ التنزيل..."
+                                    },
+                                    onComplete = { success, message ->
+                                        isDownloading = false
+                                        downloadStatus = message
+                                        downloadProgress = if (success) 100f else null
+                                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                        if (success) url = ""
+                                    }
+                                )
                             }
                         },
+                        engineReady = engineReady,
+                        isDownloading = isDownloading,
+                        downloadProgress = downloadProgress,
+                        downloadStatus = downloadStatus,
                         modifier = Modifier.padding(padding)
                     )
                     1 -> DownloadsScreen(context, Modifier.padding(padding))
@@ -111,6 +154,10 @@ private fun HomeScreen(
     url: String,
     onUrlChange: (String) -> Unit,
     onDownload: () -> Unit,
+    engineReady: Boolean,
+    isDownloading: Boolean,
+    downloadProgress: Float?,
+    downloadStatus: String,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -153,16 +200,29 @@ private fun HomeScreen(
                     }
                     Button(
                         onClick = onDownload,
-                        enabled = url.isNotBlank(),
+                        enabled = url.isNotBlank() && engineReady && !isDownloading,
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Icon(Icons.Default.Download, null)
                         Spacer(Modifier.width(8.dp))
-                        Text("ابدأ التحميل", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(if (isDownloading) "جاري التنزيل..." else if (!engineReady) "جاري تجهيز المحرك..." else "ابدأ التحميل", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (downloadProgress != null) {
+                        LinearProgressIndicator(
+                            progress = { (downloadProgress / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Accent
+                        )
                     }
                     Text(
-                        "الإصدار الأول يدعم روابط الملفات المباشرة. دعم روابط مواقع الفيديو وقوائم التشغيل يحتاج محرك استخراج متوافق.",
+                        downloadStatus,
+                        color = if (downloadStatus.startsWith("تعذر")) Color(0xFFFF8A80) else Muted,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                    Text(
+                        "يدعم روابط الملفات المباشرة وروابط الفيديو العامة المتوافقة. بعض المواقع قد لا تعمل، ولا يتم تجاوز DRM أو قيود الوصول.",
                         color = Muted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp
@@ -228,6 +288,37 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
                 ))
             }
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val projection = arrayOf(
+                MediaStore.Downloads._ID,
+                MediaStore.Downloads.DISPLAY_NAME,
+                MediaStore.Downloads.SIZE
+            )
+            val savedCursor = context.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                projection,
+                "${MediaStore.Downloads.RELATIVE_PATH}=?",
+                arrayOf(Environment.DIRECTORY_DOWNLOADS + "/Nova Downloader/"),
+                "${MediaStore.Downloads.DATE_ADDED} DESC"
+            )
+            savedCursor?.use {
+                val savedId = it.getColumnIndex(MediaStore.Downloads._ID)
+                val savedName = it.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
+                val savedSize = it.getColumnIndex(MediaStore.Downloads.SIZE)
+                while (it.moveToNext()) {
+                    val size = if (savedSize >= 0) it.getLong(savedSize) else 0L
+                    result.add(
+                        DownloadEntry(
+                            id = if (savedId >= 0) -it.getLong(savedId) else 0L,
+                            title = if (savedName >= 0) it.getString(savedName) ?: "ملف" else "ملف",
+                            status = "اكتمل",
+                            downloaded = size,
+                            total = size
+                        )
+                    )
+                }
+            }
+        }
         entries = result
     }
     LaunchedEffect(Unit) { refresh() }
@@ -279,6 +370,11 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
         FeatureRow(Icons.Default.DarkMode, "المظهر", "داكن")
         FeatureRow(Icons.Default.Info, "حول التطبيق", "Nova Downloader 0.1.0")
     }
+}
+
+private fun isDirectFileUrl(rawUrl: String): Boolean {
+    val path = Uri.parse(rawUrl.trim()).lastPathSegment?.lowercase() ?: return false
+    return listOf(".mp4", ".m4v", ".mkv", ".webm", ".mp3", ".m4a", ".wav", ".flac", ".zip", ".pdf", ".apk", ".jpg", ".jpeg", ".png").any { path.endsWith(it) }
 }
 
 private fun startDirectDownload(context: Context, rawUrl: String): String {
