@@ -208,9 +208,9 @@ private fun HomeScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(if (isDownloading) "جاري التنزيل..." else if (!engineReady) "جاري تجهيز المحرك..." else "ابدأ التحميل", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
-                    if (downloadProgress != null) {
+                    downloadProgress?.let { progressValue ->
                         LinearProgressIndicator(
-                            progress = { (downloadProgress / 100f).coerceIn(0f, 1f) },
+                            progress = { (progressValue / 100f).coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth(),
                             color = Accent
                         )
