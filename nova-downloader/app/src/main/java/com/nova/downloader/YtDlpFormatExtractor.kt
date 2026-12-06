@@ -19,12 +19,16 @@ object YtDlpFormatExtractor {
         YtDlp.init(context.applicationContext)
         val python = Python.getInstance()
         val ytDlp = python.getModule("yt_dlp")
-        val options = mapOf(
-            "quiet" to true,
-            "no_warnings" to true,
-            "skip_download" to true,
-            "noplaylist" to true
-        )
+
+        // yt-dlp expects a real Python dict. Passing Kotlin mapOf() directly
+        // exposes java.util.LinkedHashMap, whose get() does not accept Python's
+        // optional default argument and causes: get takes 1 argument (2 given).
+        val options = python.builtins.callAttr("dict")
+        options.callAttr("__setitem__", "quiet", true)
+        options.callAttr("__setitem__", "no_warnings", true)
+        options.callAttr("__setitem__", "skip_download", true)
+        options.callAttr("__setitem__", "noplaylist", true)
+
         val downloader = ytDlp.callAttr("YoutubeDL", options)
         val info = downloader.callAttr("extract_info", url, false)
             ?: throw IllegalStateException("تعذر قراءة معلومات الفيديو")
