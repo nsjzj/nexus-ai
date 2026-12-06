@@ -447,7 +447,8 @@ private data class DownloadEntry(
     val downloaded: Long,
     val total: Long,
     val kind: String,
-    val mediaUri: Uri? = null
+    val mediaUri: Uri? = null,
+    val createdAt: Long = 0L
 )
 
 @Composable
@@ -457,6 +458,7 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
     var searchQuery by remember { mutableStateOf("") }
     var compact by remember { mutableStateOf(true) }
     var sortMenu by remember { mutableStateOf(false) }
+    var sortNewestFirst by remember { mutableStateOf(true) }
 
     fun refresh() {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
@@ -467,6 +469,7 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
             val statusCol = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
             val downloadedCol = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
             val totalCol = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            val modifiedCol = cursor.getColumnIndex(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP)
             while (cursor.moveToNext()) {
                 val statusCode = if (statusCol >= 0) cursor.getInt(statusCol) else -1
                 val statusText = when (statusCode) {
@@ -490,7 +493,8 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
                     status = statusText,
                     downloaded = if (downloadedCol >= 0) cursor.getLong(downloadedCol) else 0L,
                     total = if (totalCol >= 0) cursor.getLong(totalCol) else -1L,
-                    kind = kind
+                    kind = kind,
+                    createdAt = if (modifiedCol >= 0) cursor.getLong(modifiedCol) else 0L
                 ))
             }
         }
@@ -499,7 +503,8 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
             val projection = arrayOf(
                 MediaStore.Downloads._ID,
                 MediaStore.Downloads.DISPLAY_NAME,
-                MediaStore.Downloads.SIZE
+                MediaStore.Downloads.SIZE,
+                MediaStore.Downloads.DATE_ADDED
             )
             context.contentResolver.query(
                 MediaStore.Downloads.EXTERNAL_CONTENT_URI,
@@ -511,6 +516,7 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
                 val idCol = cursor.getColumnIndex(MediaStore.Downloads._ID)
                 val nameCol = cursor.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
                 val sizeCol = cursor.getColumnIndex(MediaStore.Downloads.SIZE)
+                val dateAddedCol = cursor.getColumnIndex(MediaStore.Downloads.DATE_ADDED)
                 while (cursor.moveToNext()) {
                     val name = if (nameCol >= 0) cursor.getString(nameCol) ?: "ملف" else "ملف"
                     val ext = name.substringAfterLast('.', "").lowercase()
@@ -532,7 +538,8 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
                             downloaded = size,
                             total = size,
                             kind = kind,
-                            mediaUri = mediaUri
+                            mediaUri = mediaUri,
+                            createdAt = if (dateAddedCol >= 0) cursor.getLong(dateAddedCol) * 1000L else 0L
                         ))
                     }
                 }
@@ -546,6 +553,8 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
     val filtered = entries.filter { entry ->
         (selectedFilter == "الكل" || entry.kind == selectedFilter) &&
             entry.title.contains(searchQuery, ignoreCase = true)
+    }.let { list ->
+        if (sortNewestFirst) list.sortedByDescending { it.createdAt } else list.sortedBy { it.createdAt }
     }
 
     Column(
@@ -568,7 +577,7 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
                 Icon(Icons.Default.Refresh, contentDescription = "تحديث", tint = Color.White)
             }
             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                DropdownMenuItem(text = { Text("الأحدث أولاً") }, onClick = { entries = entries; sortMenu = false })
+                DropdownMenuItem(text = { Text(if (sortNewestFirst) "الأقدم أولاً" else "الأحدث أولاً") }, onClick = { sortNewestFirst = !sortNewestFirst; sortMenu = false })
                 DropdownMenuItem(text = { Text("الكل") }, onClick = { selectedFilter = "الكل"; sortMenu = false })
             }
         }
