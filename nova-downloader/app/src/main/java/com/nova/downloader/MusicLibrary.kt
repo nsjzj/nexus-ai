@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -120,6 +123,8 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
     var selectedSection by remember { mutableIntStateOf(0) }
     var currentTrack by remember { mutableStateOf<NovaAudioTrack?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
+    var playbackPosition by remember { mutableIntStateOf(0) }
+    var playbackDuration by remember { mutableIntStateOf(0) }
     var customCoverPath by remember { mutableStateOf<String?>(null) }
     var coverBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var cropBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -190,7 +195,10 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
     }
 
     DisposableEffect(player) {
-        player.setOnCompletionListener { isPlaying = false }
+        player.setOnCompletionListener {
+            isPlaying = false
+            playbackPosition = playbackDuration
+        }
         player.setOnErrorListener { _, _, _ ->
             isPlaying = false
             true
@@ -201,11 +209,20 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    LaunchedEffect(currentTrack?.id, isPlaying) {
+        while (isPlaying) {
+            playbackPosition = runCatching { player.currentPosition }.getOrDefault(playbackPosition).coerceAtLeast(0)
+            delay(450)
+        }
+    }
+
     LaunchedEffect(tracks) {
         val playingId = NovaAudioEngine.currentTrackId
         if (playingId != null && currentTrack == null) {
             currentTrack = tracks.firstOrNull { it.id == playingId && !it.isVideo }
             isPlaying = runCatching { player.isPlaying }.getOrDefault(false)
+            playbackDuration = runCatching { player.duration }.getOrDefault(0).coerceAtLeast(0)
+            playbackPosition = runCatching { player.currentPosition }.getOrDefault(0).coerceAtLeast(0)
         }
     }
 
@@ -232,6 +249,8 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
             )
             player.setDataSource(context, track.uri)
             player.setOnPreparedListener {
+                playbackDuration = it.duration.coerceAtLeast(0)
+                playbackPosition = 0
                 it.start()
                 isPlaying = true
             }
@@ -346,15 +365,46 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                 Text(currentTrack?.title.orEmpty(), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(currentTrack?.artist?.takeIf { it.isNotBlank() } ?: "ملف صوتي من جهازك", color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(formatPlaybackTime(playbackPosition), color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
+                    Text(formatPlaybackTime(playbackDuration), color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp)
+                }
+                Slider(
+                    value = if (playbackDuration > 0) playbackPosition.toFloat().div(playbackDuration).coerceIn(0f, 1f) else 0f,
+                    onValueChange = { value ->
+                        playbackPosition = (value * playbackDuration).toInt().coerceIn(0, playbackDuration.coerceAtLeast(0))
+                    },
+                    onValueChangeFinished = {
+                        if (playbackDuration > 0) runCatching { player.seekTo(playbackPosition) }
+                    },
+                    enabled = playbackDuration > 0,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                    )
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val audioTracks = tracks.filterNot { it.isVideo }
+                    val currentIndex = audioTracks.indexOfFirst { it.id == currentTrack?.id }
+                    IconButton(
+                        onClick = { if (currentIndex > 0) playTrack(audioTracks[currentIndex - 1]) },
+                        enabled = currentIndex > 0
+                    ) {
+                        Icon(Icons.Default.SkipPrevious, contentDescription = "السابق", tint = Color.White, modifier = Modifier.size(32.dp))
+                    }
                     IconButton(onClick = { currentTrack?.let { saveFavorite(it) } }) {
                         Icon(
                             if (currentTrack?.let { it.storageKey in favorites } == true) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = "المفضلة",
-                            tint = if (currentTrack?.id?.toString() in favorites) Color(0xFFFF6F91) else Color.White
+                            tint = if (currentTrack?.let { it.storageKey in favorites } == true) Color(0xFFFF6F91) else Color.White
                         )
                     }
                     IconButton(onClick = {
@@ -362,13 +412,19 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                             player.pause()
                             isPlaying = false
                         } else if (currentTrack != null) {
-                            if (player.currentPosition > 0) {
+                            if (playbackPosition > 0 && playbackPosition < playbackDuration) {
                                 player.start()
                                 isPlaying = true
                             } else currentTrack?.let { playTrack(it) }
                         }
                     }) {
                         Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "تشغيل", tint = Color.White, modifier = Modifier.size(42.dp))
+                    }
+                    IconButton(
+                        onClick = { if (currentIndex >= 0 && currentIndex < audioTracks.lastIndex) playTrack(audioTracks[currentIndex + 1]) },
+                        enabled = currentIndex >= 0 && currentIndex < audioTracks.lastIndex
+                    ) {
+                        Icon(Icons.Default.SkipNext, contentDescription = "التالي", tint = Color.White, modifier = Modifier.size(32.dp))
                     }
                 }
             }
@@ -690,6 +746,11 @@ private fun readEmbeddedArtwork(context: Context, uri: Uri): Bitmap? {
         retriever.release()
         bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
     }.getOrNull()
+}
+
+private fun formatPlaybackTime(milliseconds: Int): String {
+    val seconds = milliseconds.coerceAtLeast(0) / 1000
+    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 private fun sampleColor(bitmap: Bitmap?, xRatio: Float, yRatio: Float): Color {
