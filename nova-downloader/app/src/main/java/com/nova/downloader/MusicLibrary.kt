@@ -63,7 +63,8 @@ private data class NovaAudioTrack(
     val uri: Uri,
     val title: String,
     val artist: String,
-    val duration: Long
+    val duration: Long,
+    val isVideo: Boolean = false
 )
 
 @Composable
@@ -148,7 +149,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
 
     LaunchedEffect(scanning) {
         if (!scanning) return@LaunchedEffect
-        tracks = withContext(Dispatchers.IO) { queryAudio(context) }
+        tracks = withContext(Dispatchers.IO) { queryLocalMedia(context) }
         scanning = false
     }
 
@@ -169,6 +170,15 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
     }
 
     fun playTrack(track: NovaAudioTrack) {
+        if (track.isVideo) {
+            runCatching {
+                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                    .setDataAndType(track.uri, "video/*")
+                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.startActivity(intent)
+            }
+            return
+        }
         currentTrack = track
         isPlaying = false
         runCatching {
@@ -219,12 +229,13 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
     }
 
     val visibleTracks = when (selectedSection) {
-        1 -> tracks.filter { it.id.toString() in favorites }
-        2 -> {
+        1 -> tracks.filter { it.isVideo }
+        2 -> tracks.filter { it.id.toString() in favorites }
+        3 -> {
             val ids = playlists[selectedPlaylist].orEmpty()
             ids.mapNotNull { id -> tracks.firstOrNull { it.id.toString() == id } }
         }
-        else -> tracks
+        else -> tracks.filterNot { it.isVideo }
     }
 
     Column(
@@ -238,7 +249,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
         ) {
             Column {
                 Text("مكتبتي الموسيقية", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                Text("${tracks.size} ملف صوتي على الجهاز", color = Color(0xFF9AA6C2), fontSize = 12.sp)
+                Text("${tracks.count { !it.isVideo }} صوت • ${tracks.count { it.isVideo }} فيديو على الجهاز", color = Color(0xFF9AA6C2), fontSize = 12.sp)
             }
             IconButton(onClick = { if (permissionGranted) scanAudio() else permissionLauncher.launch(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE) }) {
                 Icon(Icons.Default.Refresh, contentDescription = "تحديث", tint = Color.White)
@@ -297,7 +308,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            listOf("الأغاني", "المفضلة", "قوائم التشغيل").forEachIndexed { index, label ->
+            listOf("الأغاني", "الفيديوهات", "المفضلة", "قوائم التشغيل").forEachIndexed { index, label ->
                 FilterChip(
                     selected = selectedSection == index,
                     onClick = { selectedSection = index },
@@ -306,7 +317,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
             }
         }
 
-        if (selectedSection == 2) {
+        if (selectedSection == 3) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 var menuExpanded by remember { mutableStateOf(false) }
                 Box {
@@ -349,8 +360,9 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(
                     when (selectedSection) {
-                        1 -> "ما أضفت أي صوت للمفضلة بعد"
-                        2 -> "القائمة فاضية. أضف لها أصوات من تبويب الأغاني"
+                        1 -> "ما لقينا فيديوهات محلية على الجهاز"
+                        2 -> "ما أضفت أي صوت أو فيديو للمفضلة بعد"
+                        3 -> "القائمة فاضية. أضف لها صوت أو فيديو من المكتبة"
                         else -> "ما لقينا ملفات صوتية على الجهاز"
                     },
                     color = Color(0xFF9AA6C2)
@@ -392,7 +404,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                                 savePlaylists()
                             }
                         },
-                        showReorder = selectedSection == 2
+                        showReorder = selectedSection == 3
                     )
                 }
             }
@@ -482,7 +494,7 @@ private fun AudioTrackRow(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist.ifBlank { "ملف صوتي" }, color = Color(0xFF9AA6C2), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (track.isVideo) "فيديو من الجهاز" else track.artist.ifBlank { "ملف صوتي" }, color = Color(0xFF9AA6C2), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (showReorder) {
                 IconButton(onClick = onMoveUp) { Icon(Icons.Default.ArrowUpward, contentDescription = "للأعلى", tint = Color.White) }
@@ -516,35 +528,64 @@ private fun Artwork(bitmap: Bitmap?, modifier: Modifier = Modifier) {
     }
 }
 
-private fun queryAudio(context: Context): List<NovaAudioTrack> {
+private fun queryLocalMedia(context: Context): List<NovaAudioTrack> {
     val tracks = mutableListOf<NovaAudioTrack>()
-    val projection = arrayOf(
+    val audioProjection = arrayOf(
         MediaStore.Audio.Media._ID,
         MediaStore.Audio.Media.TITLE,
         MediaStore.Audio.Media.ARTIST,
         MediaStore.Audio.Media.DURATION
     )
-    val cursor = context.contentResolver.query(
+    context.contentResolver.query(
         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-        projection,
+        audioProjection,
         "${MediaStore.Audio.Media.IS_MUSIC} != 0",
         null,
         "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
-    )
-    cursor?.use {
-        val idCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-        val titleCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-        val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-        val durationCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-        while (it.moveToNext()) {
-            val id = it.getLong(idCol)
+    )?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+        val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+        val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+        val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+        while (cursor.moveToNext()) {
+            val id = cursor.getLong(idCol)
             tracks.add(
                 NovaAudioTrack(
                     id = id,
                     uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
-                    title = it.getString(titleCol) ?: "صوت بدون عنوان",
-                    artist = it.getString(artistCol)?.takeIf { name -> name != "<unknown>" } ?: "",
-                    duration = it.getLong(durationCol)
+                    title = cursor.getString(titleCol) ?: "صوت بدون عنوان",
+                    artist = cursor.getString(artistCol)?.takeIf { name -> name != "<unknown>" } ?: "",
+                    duration = cursor.getLong(durationCol)
+                )
+            )
+        }
+    }
+
+    val videoProjection = arrayOf(
+        MediaStore.Video.Media._ID,
+        MediaStore.Video.Media.TITLE,
+        MediaStore.Video.Media.DURATION
+    )
+    context.contentResolver.query(
+        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+        videoProjection,
+        null,
+        null,
+        "${MediaStore.Video.Media.DATE_ADDED} DESC"
+    )?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+        val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.TITLE)
+        val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+        while (cursor.moveToNext()) {
+            val id = cursor.getLong(idCol)
+            tracks.add(
+                NovaAudioTrack(
+                    id = id,
+                    uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id),
+                    title = cursor.getString(titleCol) ?: "فيديو بدون عنوان",
+                    artist = "فيديو من جهازك",
+                    duration = cursor.getLong(durationCol),
+                    isVideo = true
                 )
             )
         }
