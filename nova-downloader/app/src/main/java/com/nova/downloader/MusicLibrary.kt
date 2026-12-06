@@ -288,7 +288,11 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                 Text("مكتبتي الموسيقية", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                 Text("${tracks.count { !it.isVideo }} صوت • ${tracks.count { it.isVideo }} فيديو على الجهاز", color = Color(0xFF9AA6C2), fontSize = 12.sp)
             }
-            IconButton(onClick = { if (audioPermissionGranted) scanAudio() else permissionLauncher.launch(requestedMediaPermissions) }) {
+            IconButton(onClick = {
+                    if (!audioPermissionGranted || (Build.VERSION.SDK_INT >= 33 && !videoPermissionGranted)) {
+                        permissionLauncher.launch(requestedMediaPermissions)
+                    } else scanAudio()
+                }) {
                 Icon(Icons.Default.Refresh, contentDescription = "تحديث", tint = Color.White)
             }
         }
@@ -322,7 +326,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                 ) {
                     IconButton(onClick = { currentTrack?.let { saveFavorite(it) } }) {
                         Icon(
-                            if (currentTrack?.storageKey in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            if (currentTrack?.let { it.storageKey in favorites } == true) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = "المفضلة",
                             tint = if (currentTrack?.id?.toString() in favorites) Color(0xFFFF6F91) else Color.White
                         )
@@ -432,7 +436,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                         },
                         onMoveDown = {
                             val list = playlists[selectedPlaylist].orEmpty().toMutableList()
-                            val index = list.indexOf(track.id.toString())
+                            val index = list.indexOf(track.storageKey)
                             if (index >= 0 && index < list.lastIndex) {
                                 val next = list[index + 1]
                                 list[index + 1] = list[index]
