@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.ReturnCode
 import dev.ffmpegkit_maintained.ytdlp.DownloadProgressCallback
 import dev.ffmpegkit_maintained.ytdlp.YtDlp
 import dev.ffmpegkit_maintained.ytdlp.YtDlpRequest
@@ -25,6 +27,7 @@ object YtDlpDownloader {
         context: Context,
         url: String,
         maxHeight: Int?,
+        audioOnly: Boolean,
         onProgress: (Float, Long) -> Unit,
         onComplete: (Boolean, String) -> Unit
     ) {
@@ -32,22 +35,51 @@ object YtDlpDownloader {
             val folder = File(context.cacheDir, "nova-${System.currentTimeMillis()}")
             try {
                 if (!folder.mkdirs()) throw IllegalStateException("تعذر تجهيز مجلد مؤقت")
-                val template = File(folder, "%(title).120B.%(ext)s").absolutePath
-                val format = maxHeight?.let { "best[height<=$it]" } ?: "best"
-                val request = YtDlpRequest(url)
-                    .setOutputTemplate(template)
-                    .addOption("--no-playlist")
-                    .addOption("-f", format)
-                val future = YtDlp.executeAsync(request, DownloadProgressCallback { progress, eta, _ ->
-                    main.post { onProgress(progress.coerceIn(0f, 100f), eta) }
-                })
-                val response = future.get()
-                if (!response.isSuccess) throw IllegalStateException("محرك التنزيل لم يتمكن من إكمال الرابط")
-                val file = folder.listFiles()
-                    ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
-                    ?.maxByOrNull { it.length() }
-                    ?: throw IllegalStateException("لم يتم العثور على الملف بعد اكتمال التنزيل")
-                val savedAs = saveToDownloads(context, file)
+                val resultFile = if (audioOnly) {
+                    downloadSegment(
+                        url = url,
+                        folder = folder,
+                        template = File(folder, "audio.%(ext)s").absolutePath,
+                        format = "bestaudio",
+                        progressScale = 1f,
+                        progressOffset = 0f,
+                        onProgress = onProgress
+                    )
+                } else {
+                    val height = maxHeight ?: 2160
+                    val videoFile = downloadSegment(
+                        url = url,
+                        folder = folder,
+                        template = File(folder, "video.%(ext)s").absolutePath,
+                        format = "bestvideo[height<=$height]",
+                        progressScale = 0.5f,
+                        progressOffset = 0f,
+                        onProgress = onProgress
+                    )
+                    val audioFile = downloadSegment(
+                        url = url,
+                        folder = folder,
+                        template = File(folder, "audio.%(ext)s").absolutePath,
+                        format = "bestaudio",
+                        progressScale = 0.5f,
+                        progressOffset = 50f,
+                        onProgress = onProgress
+                    )
+
+                    main.post { onProgress(98f, 0L) }
+                    val merged = File(folder, "Nova-video.mkv")
+                    val command = "-y -i ${quote(videoFile.absolutePath)} -i ${quote(audioFile.absolutePath)} " +
+                        "-map 0:v:0 -map 1:a:0 -c copy ${quote(merged.absolutePath)}"
+                    val session = FFmpegKit.execute(command)
+                    if (!ReturnCode.isSuccess(session.returnCode)) {
+                        val detail = session.failStackTrace?.takeIf { it.isNotBlank() }
+                            ?: session.output?.takeLast(500)
+                            ?: "تعذر دمج الصوت مع الفيديو"
+                        throw IllegalStateException(detail)
+                    }
+                    merged
+                }
+                val savedAs = saveToDownloads(context, resultFile)
                 main.post { onComplete(true, "اكتمل التنزيل: $savedAs") }
             } catch (error: Exception) {
                 val message = error.cause?.message ?: error.message ?: "حدث خطأ غير معروف"
@@ -57,6 +89,36 @@ object YtDlpDownloader {
             }
         }
     }
+
+    private fun downloadSegment(
+        url: String,
+        folder: File,
+        template: String,
+        format: String,
+        progressScale: Float,
+        progressOffset: Float,
+        onProgress: (Float, Long) -> Unit
+    ): File {
+        val request = YtDlpRequest(url)
+            .setOutputTemplate(template)
+            .addOption("--no-playlist")
+            .addOption("-f", format)
+        val future = YtDlp.executeAsync(request, DownloadProgressCallback { progress, eta, _ ->
+            val scaled = (progressOffset + progress.coerceIn(0f, 100f) * progressScale).coerceIn(0f, 99f)
+            main.post { onProgress(scaled, eta) }
+        })
+        val response = future.get()
+        if (!response.isSuccess) {
+            throw IllegalStateException("تعذر تنزيل أحد مسارات الوسائط")
+        }
+        val prefix = File(template.substringBefore("%(")).name
+        return folder.listFiles()
+            ?.filter { it.isFile && it.name.startsWith(prefix) && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
+            ?.maxByOrNull { it.length() }
+            ?: throw IllegalStateException("لم يتم العثور على ملف التنزيل")
+    }
+
+    private fun quote(path: String): String = "\"" + path.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     private fun saveToDownloads(context: Context, source: File): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
