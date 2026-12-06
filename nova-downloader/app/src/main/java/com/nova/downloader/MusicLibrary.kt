@@ -619,7 +619,6 @@ private fun AudioTrackRow(
                         onDragEnd = { dragDistance = 0f },
                         onDragCancel = { dragDistance = 0f },
                         onDrag = { change, dragAmount ->
-                            change.consume()
                             dragDistance += dragAmount.y
                             if (onDragReorder(track.storageKey, dragDistance)) dragDistance = 0f
                         }
