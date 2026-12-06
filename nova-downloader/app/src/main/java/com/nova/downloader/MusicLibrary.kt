@@ -73,8 +73,10 @@ private data class NovaAudioTrack(
     val title: String,
     val artist: String,
     val duration: Long,
-    val isVideo: Boolean = false
+    val isVideo: Boolean = false,
+    val mimeType: String = ""
 ) {
+    val isMp3: Boolean get() = !isVideo && (mimeType.equals("audio/mpeg", true) || uri.toString().substringBefore('?').endsWith(".mp3", true))
     val storageKey: String get() = (if (isVideo) "video_" else "audio_") + id
 }
 
@@ -278,7 +280,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
 
     fun saveCover() {
         val bitmap = cropBitmap ?: return
-        val track = currentTrack ?: return
+        val track = currentTrack?.takeIf { it.isMp3 } ?: return
         val side = (minOf(bitmap.width, bitmap.height) / cropZoom).toInt().coerceAtLeast(1)
         val left = (bitmap.width - side) / 2
         val top = (bitmap.height - side) / 2
@@ -357,19 +359,22 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
                     .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                        Icon(Icons.Default.Image, contentDescription = null)
-                        Spacer(Modifier.width(5.dp))
-                        Text(if (customCoverPath == null) "اختيار صورة الغلاف" else "تغيير صورة الغلاف")
+                if (currentTrack?.isMp3 == true) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                            Icon(Icons.Default.Image, contentDescription = null)
+                            Spacer(Modifier.width(5.dp))
+                            Text(if (customCoverPath == null) "اختيار صورة الغلاف" else "تغيير صورة الغلاف")
+                        }
                     }
                 }
+                val artworkModifier = Modifier.size(190.dp)
                 Artwork(
                     bitmap = coverBitmap,
-                    modifier = Modifier.size(190.dp).combinedClickable(
+                    modifier = if (currentTrack?.isMp3 == true) artworkModifier.combinedClickable(
                         onClick = { },
                         onLongClick = { showCoverActions = true }
-                    )
+                    ) else artworkModifier
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(currentTrack?.title.orEmpty(), color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -546,7 +551,7 @@ fun MusicLibraryScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    if (showCoverActions && currentTrack != null) {
+    if (showCoverActions && currentTrack?.isMp3 == true) {
         AlertDialog(
             onDismissRequest = { showCoverActions = false },
             title = { Text("صورة الغلاف") },
@@ -757,7 +762,8 @@ private fun queryLocalMedia(context: Context, includeVideos: Boolean): List<Nova
         MediaStore.Audio.Media._ID,
         MediaStore.Audio.Media.TITLE,
         MediaStore.Audio.Media.ARTIST,
-        MediaStore.Audio.Media.DURATION
+        MediaStore.Audio.Media.DURATION,
+        MediaStore.Audio.Media.MIME_TYPE
     )
     context.contentResolver.query(
         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -770,6 +776,7 @@ private fun queryLocalMedia(context: Context, includeVideos: Boolean): List<Nova
         val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
         val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
         val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+        val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
         while (cursor.moveToNext()) {
             val id = cursor.getLong(idCol)
             tracks.add(
@@ -778,7 +785,8 @@ private fun queryLocalMedia(context: Context, includeVideos: Boolean): List<Nova
                     uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
                     title = cursor.getString(titleCol) ?: "صوت بدون عنوان",
                     artist = cursor.getString(artistCol)?.takeIf { name -> name != "<unknown>" } ?: "",
-                    duration = cursor.getLong(durationCol)
+                    duration = cursor.getLong(durationCol),
+                    mimeType = cursor.getString(mimeCol) ?: ""
                 )
             )
         }
