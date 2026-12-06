@@ -98,7 +98,7 @@ fun NovaApp() {
                         },
                         modifier = Modifier.padding(padding)
                     )
-                    1 -> DownloadsScreen(started, Modifier.padding(padding))
+                    1 -> DownloadsScreen(context, Modifier.padding(padding))
                     else -> SettingsScreen(Modifier.padding(padding))
                 }
             }
@@ -194,15 +194,78 @@ private fun FeatureRow(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
     }
 }
 
+private data class DownloadEntry(val id: Long, val title: String, val status: String, val downloaded: Long, val total: Long)
+
 @Composable
-private fun DownloadsScreen(count: Int, modifier: Modifier = Modifier) {
+private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
+    var entries by remember { mutableStateOf(emptyList<DownloadEntry>()) }
+    fun refresh() {
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val cursor = manager.query(DownloadManager.Query())
+        val result = mutableListOf<DownloadEntry>()
+        cursor?.use {
+            val idCol = it.getColumnIndex(DownloadManager.COLUMN_ID)
+            val titleCol = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
+            val statusCol = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
+            val downloadedCol = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            val totalCol = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            while (it.moveToNext()) {
+                val statusCode = if (statusCol >= 0) it.getInt(statusCol) else -1
+                val statusText = when (statusCode) {
+                    DownloadManager.STATUS_PENDING -> "بانتظار البدء"
+                    DownloadManager.STATUS_RUNNING -> "جارٍ التحميل"
+                    DownloadManager.STATUS_PAUSED -> "متوقف مؤقتاً"
+                    DownloadManager.STATUS_SUCCESSFUL -> "اكتمل"
+                    DownloadManager.STATUS_FAILED -> "فشل"
+                    else -> "غير معروف"
+                }
+                result.add(DownloadEntry(
+                    id = if (idCol >= 0) it.getLong(idCol) else 0L,
+                    title = if (titleCol >= 0) it.getString(titleCol) ?: "ملف" else "ملف",
+                    status = statusText,
+                    downloaded = if (downloadedCol >= 0) it.getLong(downloadedCol) else 0L,
+                    total = if (totalCol >= 0) it.getLong(totalCol) else -1L
+                ))
+            }
+        }
+        entries = result
+    }
+    LaunchedEffect(Unit) { refresh() }
     Column(modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("التحميلات", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Text("التحميلات التي بدأت من Nova", color = Muted)
-                Text("$count", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                Text("يمكنك متابعة الحالة من إشعارات أندرويد وتطبيق التنزيلات.", color = Muted, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Text("التحميلات", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = { refresh() }) {
+                Icon(Icons.Default.Refresh, null)
+                Text("تحديث")
+            }
+        }
+        if (entries.isEmpty()) {
+            Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.Download, null, tint = Accent, modifier = Modifier.size(34.dp))
+                    Text("ما فيه تحميلات حالياً", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("التحميلات الجديدة بتظهر هنا.", color = Muted, fontSize = 12.sp)
+                }
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(entries.size) { index ->
+                    val entry = entries[index]
+                    Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(entry.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text(entry.status, color = Accent, fontSize = 12.sp)
+                            if (entry.total > 0L) {
+                                LinearProgressIndicator(
+                                    progress = { (entry.downloaded.toFloat() / entry.total.toFloat()).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = Accent
+                                )
+                                Text("\${entry.downloaded / 1024} KB / \${entry.total / 1024} KB", color = Muted, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
