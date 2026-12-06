@@ -38,6 +38,7 @@ import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import android.os.Build
 import android.provider.MediaStore
 import android.content.ContentUris
@@ -548,7 +549,12 @@ private fun DownloadsScreen(context: Context, modifier: Modifier = Modifier) {
         entries = result
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            refresh()
+            delay(2000)
+        }
+    }
 
     val filtered = entries.filter { entry ->
         (selectedFilter == "الكل" || entry.kind == selectedFilter) &&
