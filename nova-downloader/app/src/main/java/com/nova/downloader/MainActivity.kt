@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import android.os.Build
 import android.provider.MediaStore
 
@@ -78,8 +79,43 @@ fun NovaApp(initialSharedUrl: String = "") {
     var isDownloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
     var downloadStatus by remember { mutableStateOf("جاري تجهيز محرك التنزيل...") }
-    var selectedQuality by remember { mutableStateOf("أفضل جودة متاحة") }
+    var formatChoices by remember { mutableStateOf<List<VideoFormatChoice>>(emptyList()) }
+    var selectedFormatId by remember { mutableStateOf("best") }
+    var isAnalyzing by remember { mutableStateOf(false) }
     var selectedType by remember { mutableStateOf("فيديو") }
+    val scope = rememberCoroutineScope()
+
+    suspend fun analyzeVideo(targetUrl: String) {
+        if (targetUrl.isBlank() || isDirectFileUrl(targetUrl)) return
+        isAnalyzing = true
+        downloadStatus = "جاري تحليل الجودات المتاحة..."
+        val result = runCatching {
+            withContext(Dispatchers.IO) {
+                YtDlpFormatExtractor.fetchVideoFormats(context.applicationContext, targetUrl)
+            }
+        }
+        if (url.trim() == targetUrl) {
+            result.onSuccess { formats ->
+                formatChoices = formats
+                selectedFormatId = "best"
+                downloadStatus = if (formats.isEmpty()) {
+                    "ما حصلنا صيغ فيديو متاحة لهذا الرابط"
+                } else {
+                    "تم العثور على ${formats.size} جودة متاحة"
+                }
+            }.onFailure { error ->
+                formatChoices = emptyList()
+                downloadStatus = "تعذر تحليل الرابط: ${error.message ?: "تحقق من الرابط وحاول مرة ثانية"}"
+            }
+        }
+        isAnalyzing = false
+    }
+
+    LaunchedEffect(engineReady, initialSharedUrl) {
+        if (engineReady && initialSharedUrl.isNotBlank() && !isDirectFileUrl(initialSharedUrl)) {
+            analyzeVideo(initialSharedUrl.trim())
+        }
+    }
 
     LaunchedEffect(Unit) {
         try {
@@ -136,8 +172,21 @@ fun NovaApp(initialSharedUrl: String = "") {
                 when (selectedTab) {
                     0 -> HomeScreen(
                         url = url,
-                        onUrlChange = { url = it },
+                        onUrlChange = {
+                            url = it
+                            formatChoices = emptyList()
+                            selectedFormatId = "best"
+                        },
+                        onAnalyze = { scope.launch { analyzeVideo(url.trim()) } },
+                        formatChoices = formatChoices,
+                        selectedFormatId = selectedFormatId,
+                        onFormatChange = { selectedFormatId = it },
+                        isAnalyzing = isAnalyzing,
                         onDownload = {
+                            if (selectedType == "فيديو" && !isDirectFileUrl(url) && formatChoices.isEmpty()) {
+                                Toast.makeText(context, "حلّل الرابط أولاً عشان تظهر الجودات المتاحة", Toast.LENGTH_LONG).show()
+                                return@HomeScreen
+                            }
                             if (!engineReady) {
                                 Toast.makeText(context, engineError ?: "انتظر حتى يجهز محرك التنزيل", Toast.LENGTH_LONG).show()
                             } else if (isDirectFileUrl(url)) {
@@ -151,7 +200,10 @@ fun NovaApp(initialSharedUrl: String = "") {
                                 YtDlpDownloader.download(
                                     context = context,
                                     url = url.trim(),
-                                    maxHeight = selectedQuality.substringBefore("p").toIntOrNull(),
+                                    selectedFormat = if (selectedType == "فيديو") {
+                                        if (selectedFormatId == "best") formatChoices.firstOrNull()
+                                        else formatChoices.firstOrNull { it.formatId == selectedFormatId }
+                                    } else null,
                                     audioOnly = selectedType == "صوت",
                                     onProgress = { value, eta ->
                                         downloadProgress = value
@@ -162,7 +214,11 @@ fun NovaApp(initialSharedUrl: String = "") {
                                         downloadStatus = message
                                         downloadProgress = if (success) 100f else null
                                         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                                        if (success) url = ""
+                                        if (success) {
+                                            url = ""
+                                            formatChoices = emptyList()
+                                            selectedFormatId = "best"
+                                        }
                                     }
                                 )
                             }
@@ -171,8 +227,6 @@ fun NovaApp(initialSharedUrl: String = "") {
                         isDownloading = isDownloading,
                         downloadProgress = downloadProgress,
                         downloadStatus = downloadStatus,
-                        selectedQuality = selectedQuality,
-                        onQualityChange = { selectedQuality = it },
                         selectedType = selectedType,
                         onTypeChange = { selectedType = it },
                         modifier = Modifier.padding(padding)
@@ -191,13 +245,16 @@ fun NovaApp(initialSharedUrl: String = "") {
 private fun HomeScreen(
     url: String,
     onUrlChange: (String) -> Unit,
+    onAnalyze: () -> Unit,
+    formatChoices: List<VideoFormatChoice>,
+    selectedFormatId: String,
+    onFormatChange: (String) -> Unit,
+    isAnalyzing: Boolean,
     onDownload: () -> Unit,
     engineReady: Boolean,
     isDownloading: Boolean,
     downloadProgress: Float?,
     downloadStatus: String,
-    selectedQuality: String,
-    onQualityChange: (String) -> Unit,
     selectedType: String,
     onTypeChange: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -256,39 +313,63 @@ private fun HomeScreen(
                             )
                         }
                     }
-                    var qualityMenuExpanded by remember { mutableStateOf(false) }
-                    ExposedDropdownMenuBox(
-                        expanded = qualityMenuExpanded,
-                        onExpandedChange = { qualityMenuExpanded = !qualityMenuExpanded }
-                    ) {
-                        OutlinedTextField(
-                            value = selectedQuality,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text(if (selectedType == "فيديو") "الحد الأعلى لجودة الفيديو" else "جودة الصوت") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = qualityMenuExpanded) },
-                            modifier = Modifier.menuAnchor().fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Accent,
-                                unfocusedBorderColor = Muted.copy(alpha = 0.35f),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
-                            )
-                        )
-                        ExposedDropdownMenu(
-                            expanded = qualityMenuExpanded,
-                            onDismissRequest = { qualityMenuExpanded = false }
+                    if (selectedType == "فيديو") {
+                        OutlinedButton(
+                            onClick = onAnalyze,
+                            enabled = url.isNotBlank() && engineReady && !isAnalyzing,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            (if (selectedType == "فيديو") listOf("أفضل جودة متاحة", "240p", "360p", "480p", "720p", "1080p", "1440p") else listOf("أفضل جودة متاحة")).forEach { quality ->
+                            Icon(Icons.Default.Refresh, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (isAnalyzing) "جاري تحليل الفيديو..." else "تحليل الجودات المتاحة")
+                        }
+                        var qualityMenuExpanded by remember { mutableStateOf(false) }
+                        val selectedFormatLabel = when {
+                            selectedFormatId == "best" -> "أفضل جودة متاحة"
+                            else -> formatChoices.firstOrNull { it.formatId == selectedFormatId }?.label ?: "اختر الجودة"
+                        }
+                        ExposedDropdownMenuBox(
+                            expanded = qualityMenuExpanded,
+                            onExpandedChange = { qualityMenuExpanded = !qualityMenuExpanded }
+                        ) {
+                            OutlinedTextField(
+                                value = selectedFormatLabel,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("جودة الفيديو المتاحة") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = qualityMenuExpanded) },
+                                modifier = Modifier.menuAnchor().fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Accent,
+                                    unfocusedBorderColor = Muted.copy(alpha = 0.35f),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White
+                                )
+                            )
+                            ExposedDropdownMenu(
+                                expanded = qualityMenuExpanded,
+                                onDismissRequest = { qualityMenuExpanded = false }
+                            ) {
                                 DropdownMenuItem(
-                                    text = { Text(quality) },
+                                    text = { Text("أفضل جودة متاحة") },
                                     onClick = {
-                                        onQualityChange(quality)
+                                        onFormatChange("best")
                                         qualityMenuExpanded = false
                                     }
                                 )
+                                formatChoices.forEach { format ->
+                                    DropdownMenuItem(
+                                        text = { Text(format.label) },
+                                        onClick = {
+                                            onFormatChange(format.formatId)
+                                            qualityMenuExpanded = false
+                                        }
+                                    )
+                                }
                             }
                         }
+                    } else {
+                        Text("جودة الصوت: أفضل مسار صوتي متاح", color = Muted, fontSize = 13.sp)
                     }
                     Button(
                         onClick = onDownload,
@@ -315,7 +396,7 @@ private fun HomeScreen(
                     )
                     Text(
                         if (selectedType == "فيديو")
-                            "اختر الحد الأعلى للجودة. التطبيق ينزّل مسار الصورة والصوت ثم يدمجهما في ملف فيديو واحد. قد يختار جودة أقل إذا لم تتوفر الجودة المحددة."
+                            "اعرض الجودات الفعلية للرابط أولاً. إذا كانت الصورة والصوت منفصلين، يدمجهما التطبيق في ملف فيديو واحد."
                         else
                             "سيتم تنزيل المسار الصوتي المتاح كما هو، مثل M4A أو Opus؛ لا يلزم تحويله إلى MP3 حتى يعمل في المشغّل.",
                         color = Muted,
