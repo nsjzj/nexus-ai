@@ -26,7 +26,7 @@ object YtDlpDownloader {
     fun download(
         context: Context,
         url: String,
-        maxHeight: Int?,
+        selectedFormat: VideoFormatChoice?,
         audioOnly: Boolean,
         onProgress: (Float, Long) -> Unit,
         onComplete: (Boolean, String) -> Unit
@@ -46,38 +46,42 @@ object YtDlpDownloader {
                         onProgress = onProgress
                     )
                 } else {
-                    val height = maxHeight ?: 2160
                     val videoFile = downloadSegment(
                         url = url,
                         folder = folder,
                         template = File(folder, "video.%(ext)s").absolutePath,
-                        format = "bestvideo[height<=$height]",
-                        progressScale = 0.5f,
+                        format = selectedFormat?.formatId ?: "bestvideo[height<=2160]",
+                        progressScale = if (selectedFormat?.hasAudio == true) 1f else 0.5f,
                         progressOffset = 0f,
                         onProgress = onProgress
                     )
-                    val audioFile = downloadSegment(
-                        url = url,
-                        folder = folder,
-                        template = File(folder, "audio.%(ext)s").absolutePath,
-                        format = "bestaudio",
-                        progressScale = 0.5f,
-                        progressOffset = 50f,
-                        onProgress = onProgress
-                    )
 
-                    main.post { onProgress(98f, 0L) }
-                    val merged = File(folder, "Nova-video.mkv")
-                    val command = "-y -i ${quote(videoFile.absolutePath)} -i ${quote(audioFile.absolutePath)} " +
-                        "-map 0:v:0 -map 1:a:0 -c copy ${quote(merged.absolutePath)}"
-                    val session = FFmpegKit.execute(command)
-                    if (!ReturnCode.isSuccess(session.returnCode)) {
-                        val detail = session.failStackTrace?.takeIf { it.isNotBlank() }
-                            ?: session.output?.takeLast(500)
-                            ?: "تعذر دمج الصوت مع الفيديو"
-                        throw IllegalStateException(detail)
+                    if (selectedFormat?.hasAudio == true) {
+                        videoFile
+                    } else {
+                        val audioFile = downloadSegment(
+                            url = url,
+                            folder = folder,
+                            template = File(folder, "audio.%(ext)s").absolutePath,
+                            format = "bestaudio",
+                            progressScale = 0.5f,
+                            progressOffset = 50f,
+                            onProgress = onProgress
+                        )
+
+                        main.post { onProgress(98f, 0L) }
+                        val merged = File(folder, "Nova-video.mkv")
+                        val command = "-y -i ${quote(videoFile.absolutePath)} -i ${quote(audioFile.absolutePath)} " +
+                            "-map 0:v:0 -map 1:a:0 -c copy ${quote(merged.absolutePath)}"
+                        val session = FFmpegKit.execute(command)
+                        if (!ReturnCode.isSuccess(session.returnCode)) {
+                            val detail = session.failStackTrace?.takeIf { it.isNotBlank() }
+                                ?: session.output?.takeLast(500)
+                                ?: "تعذر دمج الصوت مع الفيديو"
+                            throw IllegalStateException(detail)
+                        }
+                        merged
                     }
-                    merged
                 }
                 val savedAs = saveToDownloads(context, resultFile)
                 main.post { onComplete(true, "اكتمل التنزيل: $savedAs") }
