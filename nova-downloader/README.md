@@ -12,7 +12,7 @@ Android downloader built with Kotlin, Jetpack Compose, Android DownloadManager, 
 
 ## Download behavior and limitations
 - yt-dlp is bundled through `dev.ffmpegkit-maintained:yt-dlp-android:2.0.2` (MIT-licensed library).
-- The current video preset selects the best single-file format up to 1080p when available. Separate video/audio merging, audio-only mode, playlist downloads, subtitle selection, and manual format selection are not included yet.
+- The home screen includes a quality selector (best available, 144p, 240p, 360p, 480p, 720p, 1080p, 1440p, 2160p). It asks yt-dlp for the best single-file format at or below the selected height. Actual availability depends on each video's formats. High resolutions on YouTube are often split into separate video and audio streams; those require a merge engine and may fail until that capability is added. Separate stream merging, audio-only mode, playlist downloads, and subtitle selection are not included yet.
 - Some sites may reject the free library's standard network requests or require access that the app does not provide. The app does not bypass DRM, paywalls, login requirements, or other access controls. Download only material you have permission to save.
 - The embedded engine currently targets `arm64-v8a` Android devices. Older 32-bit-only devices are not supported.
 - The current build is a debug APK, not a signed production release. It has been built by GitHub Actions but has not been tested on a physical phone.
