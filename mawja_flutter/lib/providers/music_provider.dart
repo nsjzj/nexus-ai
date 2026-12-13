@@ -102,6 +102,7 @@ class MusicProvider extends ChangeNotifier {
 
   Future<void> _refresh({String? playlistId}) async {
     _songs = await _database.getSongs();
+    _historySongs = await _database.getPlayHistory();
     _playlists = await _database.getPlaylists();
     if (playlistId != null) {
       _playlistTracks[playlistId] =
