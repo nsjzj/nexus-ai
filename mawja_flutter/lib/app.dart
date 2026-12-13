@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'providers/music_provider.dart';
+import 'screens/add_song_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/library_screen.dart';
-import 'screens/add_song_screen.dart';
+import 'screens/search_screen.dart';
 import 'widgets/mini_player.dart';
 
 const mawjaBlack = Color(0xFF050507);
@@ -121,6 +122,7 @@ class _MawjaShellState extends State<MawjaShell> {
   Widget build(BuildContext context) {
     final pages = [
       const HomeScreen(),
+      const SearchScreen(),
       const LibraryScreen(),
       AddSongScreen(onSaved: () => setState(() => _tab = 0)),
     ];
@@ -151,29 +153,35 @@ class _MawjaShellState extends State<MawjaShell> {
                     onTap: () => setState(() => _tab = 0),
                   ),
                   _NavigationItem(
-                    label: 'المكتبة',
-                    icon: Icons.library_music_rounded,
+                    label: 'بحث',
+                    icon: Icons.search_rounded,
                     selected: _tab == 1,
                     onTap: () => setState(() => _tab = 1),
                   ),
+                  _NavigationItem(
+                    label: 'المكتبة',
+                    icon: Icons.library_music_rounded,
+                    selected: _tab == 2,
+                    onTap: () => setState(() => _tab = 2),
+                  ),
                   Expanded(
                     child: InkWell(
-                      onTap: () => setState(() => _tab = 2),
+                      onTap: () => setState(() => _tab = 3),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Container(
-                            width: 46,
-                            height: 46,
+                            width: 42,
+                            height: 42,
                             decoration: BoxDecoration(
-                              color: _tab == 2 ? mawjaAccent : Colors.white,
+                              color: _tab == 3 ? mawjaAccent : Colors.white,
                               shape: BoxShape.circle,
                             ),
-                            child: Icon(Icons.add_rounded,
-                                size: 30, color: Colors.black),
+                            child: const Icon(Icons.add_rounded,
+                                size: 29, color: Colors.black),
                           ),
                           const SizedBox(height: 2),
-                          const Text('إضافة أغنية',
+                          const Text('إضافة',
                               style: TextStyle(
                                   color: mawjaTextMuted, fontSize: 10)),
                         ],
