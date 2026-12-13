@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../app.dart';
 import '../models/playlist.dart';
@@ -141,6 +142,19 @@ class _SongOptionsContent extends StatelessWidget {
               onTap: () {
                 Navigator.pop(context);
                 _editMetadata(context);
+              },
+            ),
+            _MenuRow(
+              icon: Icons.share_rounded,
+              title: 'مشاركة الأغنية',
+              onTap: () {
+                Navigator.pop(context);
+                SharePlus.instance.share(
+                  ShareParams(
+                    title: 'مشاركة أغنية من موجة',
+                    text: '${song.title} — ${song.artist}\nمشاركة من تطبيق موجة',
+                  ),
+                );
               },
             ),
             _MenuRow(
