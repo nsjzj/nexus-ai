@@ -34,8 +34,8 @@ jobs:
           bundle = json.loads(gzip.decompress(base64.b64decode(encoded)))
           output = Path("_site")
           output.mkdir(exist_ok=True)
-          for name in ("index.html", "styles.css", "app.js"):
-              (output / name).write_text(bundle[name], encoding="utf-8")
+          for filename, key in (("index.html", "html"), ("styles.css", "css"), ("app.js", "js")):
+              (output / filename).write_text(bundle[key], encoding="utf-8")
           for name in ("manifest.json", "sw.js"):
               shutil.copy2(source / name, output / name)
           shutil.copytree(source / "assets", output / "assets", dirs_exist_ok=True)
