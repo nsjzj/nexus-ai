@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:palette_generator/palette_generator.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../app.dart';
 import '../models/song.dart';
@@ -225,8 +226,19 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
 
   Widget _pillActions(
       BuildContext context, MusicProvider music, Song song) {
-    return Row(
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
       children: [
+        _PillButton(
+          icon: Icons.playlist_add_rounded,
+          label: 'حفظ في قائمة',
+          onTap: () => SongOptionsSheet.show(
+            context,
+            song: song,
+            provider: music,
+          ),
+        ),
         _PillButton(
           icon: song.isLiked
               ? Icons.favorite_rounded
@@ -235,14 +247,23 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
           iconColor: song.isLiked ? const Color(0xFFFF80A7) : Colors.white,
           onTap: () => music.toggleLiked(song),
         ),
-        const SizedBox(width: 8),
         _PillButton(
-          icon: Icons.playlist_add_rounded,
-          label: 'حفظ في قائمة',
+          icon: Icons.edit_rounded,
+          label: 'تعديل الاسم والصورة',
           onTap: () => SongOptionsSheet.show(
             context,
             song: song,
             provider: music,
+          ),
+        ),
+        _PillButton(
+          icon: Icons.share_rounded,
+          label: 'مشاركة',
+          onTap: () => SharePlus.instance.share(
+            ShareParams(
+              title: 'مشاركة أغنية من موجة',
+              text: '${song.title} — ${song.artist}\nمشاركة من تطبيق موجة',
+            ),
           ),
         ),
       ],
