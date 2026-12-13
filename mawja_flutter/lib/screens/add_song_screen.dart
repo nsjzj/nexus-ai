@@ -35,8 +35,8 @@ class _AddSongScreenState extends State<AddSongScreen> {
       type: FileType.audio,
       allowMultiple: true,
     );
-    if (files == null || files.files.isEmpty) return;
-    final supported = files.files.where((file) {
+    if (files.isEmpty) return;
+    final supported = files.where((file) {
       final ext = (file.extension ?? '').toLowerCase();
       return const {
         'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'wma'
@@ -48,11 +48,11 @@ class _AddSongScreenState extends State<AddSongScreen> {
     }
     final merged = <String, PlatformFile>{};
     for (final file in [..._audioFiles, ...supported]) {
-      final key = file.path ?? '${file.name}:${file.size}';
+      final key = file.path ?? file.name;
       merged[key] = file;
     }
     setState(() => _audioFiles = merged.values.toList());
-    if (supported.length != files.files.length) {
+    if (supported.length != files.length) {
       _message('تم تجاهل الملفات ذات الصيغ غير المدعومة.');
     }
   }
