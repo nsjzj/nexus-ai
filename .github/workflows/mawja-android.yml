@@ -23,6 +23,18 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Generate Android project files
+        shell: bash
+        run: |
+          flutter create \
+            --no-pub \
+            --platforms=android \
+            --org com.mawja \
+            --project-name mawja \
+            "$RUNNER_TEMP/mawja_android_shell"
+          rm -rf android
+          cp -R "$RUNNER_TEMP/mawja_android_shell/android" ./android
+          cp platform/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
       - name: Install dependencies
         run: flutter pub get
       - name: Analyze
