@@ -193,21 +193,46 @@ class MusicProvider extends ChangeNotifier {
       artist: artist.trim().isEmpty ? 'فنان غير معروف' : artist.trim(),
       album: album.trim(),
     );
-    await _database.updateSong(updated);
-    await _refresh();
-    if (_currentSong?.id == updated.id) {
-      final index = _queueSongs.indexWhere((item) => item.id == updated.id);
-      if (index >= 0) {
-        _queueSongs[index] = updated;
-        final currentIndex = audioHandler.player.currentIndex ?? index;
-        final position = audioHandler.player.position;
-        final wasPlaying = audioHandler.player.playing;
-        await audioHandler.setQueue(_queueSongs,
-            initialIndex: currentIndex,
-            initialPosition: position,
-            autoPlay: wasPlaying);
-      }
+    await _saveSongUpdate(updated);
+  }
+
+  Future<void> updateSongCover(Song song, String sourcePath) async {
+    final newCover = await _storage.saveCover(
+      id: '${song.id}_${DateTime.now().microsecondsSinceEpoch}',
+      sourcePath: sourcePath,
+    );
+    final updated = song.copyWith(coverPath: newCover);
+    try {
+      await _saveSongUpdate(updated);
+      await _storage.deletePath(song.coverPath);
+    } catch (_) {
+      await _storage.deletePath(newCover);
+      rethrow;
     }
+  }
+
+  Future<void> _saveSongUpdate(Song updated) async {
+    await _database.updateSong(updated);
+    final index = _queueSongs.indexWhere((item) => item.id == updated.id);
+    if (index >= 0) _queueSongs[index] = updated;
+    await _refresh();
+    if (_currentSong?.id == updated.id && index >= 0) {
+      final currentIndex = audioHandler.player.currentIndex ?? index;
+      final position = audioHandler.player.position;
+      final wasPlaying = audioHandler.player.playing;
+      await audioHandler.setQueue(
+        _queueSongs,
+        initialIndex: currentIndex.clamp(0, _queueSongs.length - 1).toInt(),
+        initialPosition: position,
+        autoPlay: wasPlaying,
+      );
+    }
+  }
+
+  Future<void> renamePlaylist(MawjaPlaylist playlist, String title) async {
+    if (playlist.isSystemLiked || title.trim().isEmpty) return;
+    await _database.renamePlaylist(playlist.id, title.trim());
+    await _refresh(playlistId: playlist.id);
   }
 
   Future<void> reorderPlaylist(String playlistId, int oldIndex, int newIndex) async {
