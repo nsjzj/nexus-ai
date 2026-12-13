@@ -4,10 +4,10 @@ on:
   push:
     branches:
       - feature/mawja-music-player
-  pull_request:
-    paths:
-      - "mawja_flutter/**"
-      - ".github/workflows/mawja-android.yml"
+
+concurrency:
+  group: mawja-android-build
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -39,6 +39,8 @@ jobs:
         run: flutter pub get
       - name: Analyze
         run: flutter analyze --no-fatal-warnings --no-fatal-infos
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
       - name: Build release APK
         run: flutter build apk --release
       - name: Upload APK
