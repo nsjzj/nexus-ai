@@ -34,7 +34,6 @@ class _AddSongScreenState extends State<AddSongScreen> {
     final files = await FilePicker.pickFiles(
       type: FileType.audio,
       allowMultiple: true,
-      withData: true,
     );
     if (files == null || files.files.isEmpty) return;
     final supported = files.files.where((file) {
