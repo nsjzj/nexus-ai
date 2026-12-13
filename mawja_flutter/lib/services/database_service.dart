@@ -15,7 +15,7 @@ class DatabaseService {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'mawja_library.db'),
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE songs (
@@ -23,6 +23,7 @@ class DatabaseService {
             title TEXT NOT NULL,
             artist TEXT NOT NULL,
             album TEXT NOT NULL DEFAULT '',
+            lyrics TEXT NOT NULL DEFAULT '',
             file_path TEXT NOT NULL,
             cover_path TEXT NOT NULL,
             duration_ms INTEGER NOT NULL DEFAULT 0,
@@ -63,6 +64,9 @@ class DatabaseService {
         }
         if (oldVersion < 3) {
           await db.execute('ALTER TABLE playlists ADD COLUMN cover_path TEXT');
+        }
+        if (oldVersion < 4) {
+          await db.execute("ALTER TABLE songs ADD COLUMN lyrics TEXT NOT NULL DEFAULT ''");
         }
       },
     );
@@ -190,6 +194,7 @@ class DatabaseService {
       'title': song.title,
       'artist': song.artist,
       'album': song.album,
+      'lyrics': song.lyrics,
       'cover_path': song.coverPath,
     }, where: 'id = ?', whereArgs: [song.id]);
   }
