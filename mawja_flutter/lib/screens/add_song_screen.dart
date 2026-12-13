@@ -123,6 +123,39 @@ class _AddSongScreenState extends State<AddSongScreen> {
     }
   }
 
+  Future<void> _createPlaylist() async {
+    final controller = TextEditingController();
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: mawjaSurface2,
+        title: const Text('قائمة تشغيل جديدة'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 40,
+          decoration: const InputDecoration(labelText: 'اسم القائمة'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(context, controller.text.trim().isNotEmpty),
+            child: const Text('إنشاء'),
+          ),
+        ],
+      ),
+    );
+    if (created == true) {
+      await MusicScope.of(context).createPlaylist(controller.text);
+      _message('تم إنشاء قائمة التشغيل.');
+    }
+    controller.dispose();
+  }
+
   void _message(String value) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -142,7 +175,16 @@ class _AddSongScreenState extends State<AddSongScreen> {
           const SizedBox(height: 6),
           const Text('ملفاتك تُنسخ إلى مساحة التطبيق وتعمل دون إنترنت.',
               style: TextStyle(color: mawjaTextMuted, fontSize: 13)),
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: OutlinedButton.icon(
+              onPressed: _busy ? null : _createPlaylist,
+              icon: const Icon(Icons.playlist_add_rounded),
+              label: const Text('إنشاء قائمة تشغيل'),
+            ),
+          ),
+          const SizedBox(height: 6),
           Center(
             child: InkWell(
               onTap: _pickCover,
