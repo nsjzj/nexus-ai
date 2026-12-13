@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -8,6 +10,7 @@ import '../providers/music_provider.dart';
 import 'artwork.dart';
 
 class SongOptionsSheet {
+  static Timer? _sleepTimer;
   static Future<void> show(
     BuildContext context, {
     required Song song,
@@ -141,6 +144,16 @@ class _SongOptionsContent extends StatelessWidget {
               },
             ),
             _MenuRow(
+              icon: Icons.speed_rounded,
+              title: 'سرعة التشغيل',
+              onTap: () => _chooseSpeed(context),
+            ),
+            _MenuRow(
+              icon: Icons.nightlight_round,
+              title: 'مؤقت النوم',
+              onTap: () => _chooseSleepTimer(context),
+            ),
+            _MenuRow(
               icon: Icons.delete_outline_rounded,
               title: 'حذف من التطبيق',
               color: const Color(0xFFFF718F),
@@ -179,6 +192,77 @@ class _SongOptionsContent extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _chooseSpeed(BuildContext context) async {
+    final speeds = <double>[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+    final selected = await showModalBottomSheet<double>(
+      context: context,
+      backgroundColor: mawjaSurface,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(18),
+              child: Text('سرعة التشغيل',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ),
+            for (final speed in speeds)
+              ListTile(
+                title: Text('${speed.toStringAsFixed(speed == 1 ? 0 : 2)}×'),
+                trailing: provider.audioHandler.player.speed == speed
+                    ? const Icon(Icons.check_rounded, color: mawjaAccent)
+                    : null,
+                onTap: () => Navigator.pop(sheetContext, speed),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected != null) {
+      await provider.audioHandler.player.setSpeed(selected);
+    }
+  }
+
+  Future<void> _chooseSleepTimer(BuildContext context) async {
+    final minutes = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: mawjaSurface,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(18),
+              child: Text('إيقاف الموسيقى بعد',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ),
+            for (final value in [15, 30, 45, 60, 90])
+              ListTile(
+                title: Text('$value دقيقة'),
+                onTap: () => Navigator.pop(sheetContext, value),
+              ),
+            ListTile(
+              leading: const Icon(Icons.close_rounded),
+              title: const Text('إلغاء المؤقت'),
+              onTap: () => Navigator.pop(sheetContext, 0),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (minutes == null) return;
+    SongOptionsSheet._sleepTimer?.cancel();
+    if (minutes == 0) return;
+    SongOptionsSheet._sleepTimer = Timer(Duration(minutes: minutes), () async {
+      await provider.audioHandler.pause();
+    });
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('سيتم إيقاف الموسيقى بعد $minutes دقيقة.')),
+      );
+    }
   }
 
   Future<void> _choosePlaylist(
