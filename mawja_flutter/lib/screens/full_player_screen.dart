@@ -130,22 +130,22 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                         const SizedBox(height: 10),
                         _transportControls(music),
                         const SizedBox(height: 15),
-                        InkWell(
-                          onTap: () => _showQueue(context, music),
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 7),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.keyboard_arrow_up_rounded,
-                                    color: Colors.white70, size: 20),
-                                SizedBox(width: 5),
-                                Text('التالي',
-                                    style: TextStyle(
-                                        color: Colors.white70, fontSize: 14)),
-                              ],
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            _BottomTab(
+                              label: 'التالي',
+                              onTap: () => _showQueue(context, music),
                             ),
-                          ),
+                            _BottomTab(
+                              label: 'كلمات الأغنية',
+                              onTap: () => _showLyrics(context, song),
+                            ),
+                            _BottomTab(
+                              label: 'تفاصيل',
+                              onTap: () => _showDetails(context, song),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -166,10 +166,22 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
       child: Row(
         children: [
           IconButton(
+            tooltip: 'تصغير المشغل',
             onPressed: () => Navigator.pop(context),
             icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
           ),
           const Spacer(),
+          _ModePill(label: 'أغنية', selected: true, onTap: () {}),
+          const SizedBox(width: 6),
+          _ModePill(
+            label: 'تعديل',
+            selected: false,
+            onTap: () => SongOptionsSheet.show(
+              context,
+              song: song,
+              provider: music,
+            ),
+          ),
           IconButton(
             onPressed: () => SongOptionsSheet.show(
               context,
@@ -366,6 +378,65 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
     );
   }
 
+  Future<void> _showLyrics(BuildContext context, Song song) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF121216),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('كلمات الأغنية',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 20),
+              const Icon(Icons.lyrics_outlined,
+                  size: 40, color: mawjaTextMuted),
+              const SizedBox(height: 12),
+              const Text('لا توجد كلمات محفوظة لهذه الأغنية.',
+                  style: TextStyle(color: mawjaTextMuted)),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showDetails(BuildContext context, Song song) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF121216),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('تفاصيل الأغنية',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 18),
+              _DetailRow(label: 'الأغنية', value: song.title),
+              _DetailRow(label: 'الفنان', value: song.artist),
+              _DetailRow(
+                  label: 'الألبوم',
+                  value: song.album.isEmpty ? 'غير محدد' : song.album),
+              _DetailRow(label: 'المدة', value: _format(song.duration)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _showQueue(BuildContext context, MusicProvider music) async {
     final player = music.audioHandler.player;
     final items = music.audioHandler.queue.value;
@@ -447,6 +518,81 @@ class _PillButton extends StatelessWidget {
                       fontSize: 11, fontWeight: FontWeight.w600)),
             ],
           ),
+        ),
+      );
+}
+
+
+class _ModePill extends StatelessWidget {
+  const _ModePill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          backgroundColor: selected ? Colors.white.withOpacity(.16) : Colors.transparent,
+          foregroundColor: Colors.white,
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(label,
+            style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w500)),
+      );
+}
+
+class _BottomTab extends StatelessWidget {
+  const _BottomTab({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          foregroundColor: Colors.white70,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(label, style: const TextStyle(fontSize: 12)),
+      );
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 76,
+              child: Text(label,
+                  style: const TextStyle(color: mawjaTextMuted, fontSize: 13)),
+            ),
+            Expanded(
+              child: Text(value,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+          ],
         ),
       );
 }
