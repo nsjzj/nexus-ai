@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../app.dart';
 import '../models/playlist.dart';
@@ -7,6 +11,7 @@ import '../providers/music_provider.dart';
 import 'artwork.dart';
 
 class SongOptionsSheet {
+  static Timer? _sleepTimer;
   static Future<void> show(
     BuildContext context, {
     required Song song,
@@ -89,9 +94,7 @@ class _SongOptionsContent extends StatelessWidget {
                 _QuickAction(
                   icon: Icons.playlist_add_rounded,
                   label: 'حفظ بقائمة',
-                  onTap: () async {
-                    await _choosePlaylist(context, playlists);
-                  },
+                  onTap: () async => _choosePlaylist(context, playlists),
                 ),
                 _QuickAction(
                   icon: Icons.queue_music_rounded,
@@ -112,15 +115,58 @@ class _SongOptionsContent extends StatelessWidget {
               ],
             ),
             const Divider(color: Color(0xFF2A2A30), height: 30),
-            if (playlistId != null && playlistId != 'liked')
-              _MenuRow(
-                icon: Icons.remove_circle_outline,
-                title: 'إزالة من القائمة',
-                onTap: () async {
-                  Navigator.pop(context);
-                  await provider.removeSongFromPlaylist(playlistId!, song);
-                },
-              ),
+            _MenuRow(
+              icon: Icons.image_outlined,
+              title: 'تغيير صورة الغلاف',
+              onTap: () async {
+                Navigator.pop(context);
+                final image = await ImagePicker().pickImage(
+                  source: ImageSource.gallery,
+                  imageQuality: 95,
+                );
+                if (image == null) return;
+                try {
+                  await provider.updateSongCover(song, image.path);
+                } catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('تعذر تغيير الغلاف: $error')),
+                    );
+                  }
+                }
+              },
+            ),
+            _MenuRow(
+              icon: Icons.drive_file_rename_outline_rounded,
+              title: 'إعادة تسمية الأغنية',
+              onTap: () {
+                Navigator.pop(context);
+                _editMetadata(context);
+              },
+            ),
+            _MenuRow(
+              icon: Icons.share_rounded,
+              title: 'مشاركة الأغنية',
+              onTap: () {
+                Navigator.pop(context);
+                SharePlus.instance.share(
+                  ShareParams(
+                    title: 'مشاركة أغنية من موجة',
+                    text: '${song.title} — ${song.artist}\nمشاركة من تطبيق موجة',
+                  ),
+                );
+              },
+            ),
+            _MenuRow(
+              icon: Icons.speed_rounded,
+              title: 'سرعة التشغيل',
+              onTap: () => _chooseSpeed(context),
+            ),
+            _MenuRow(
+              icon: Icons.nightlight_round,
+              title: 'مؤقت النوم',
+              onTap: () => _chooseSleepTimer(context),
+            ),
             _MenuRow(
               icon: Icons.delete_outline_rounded,
               title: 'حذف من التطبيق',
@@ -147,10 +193,90 @@ class _SongOptionsContent extends StatelessWidget {
                 if (confirm == true) await provider.deleteSong(song);
               },
             ),
+            if (playlistId != null && playlistId != 'liked')
+              _MenuRow(
+                icon: Icons.remove_circle_outline,
+                title: 'إزالة من القائمة',
+                onTap: () async {
+                  Navigator.pop(context);
+                  await provider.removeSongFromPlaylist(playlistId!, song);
+                },
+              ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _chooseSpeed(BuildContext context) async {
+    final speeds = <double>[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+    final selected = await showModalBottomSheet<double>(
+      context: context,
+      backgroundColor: mawjaSurface,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(18),
+              child: Text('سرعة التشغيل',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ),
+            for (final speed in speeds)
+              ListTile(
+                title: Text('${speed.toStringAsFixed(speed == 1 ? 0 : 2)}×'),
+                trailing: provider.audioHandler.player.speed == speed
+                    ? const Icon(Icons.check_rounded, color: mawjaAccent)
+                    : null,
+                onTap: () => Navigator.pop(sheetContext, speed),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected != null) {
+      await provider.audioHandler.player.setSpeed(selected);
+    }
+  }
+
+  Future<void> _chooseSleepTimer(BuildContext context) async {
+    final minutes = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: mawjaSurface,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(18),
+              child: Text('إيقاف الموسيقى بعد',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            ),
+            for (final value in [15, 30, 45, 60, 90])
+              ListTile(
+                title: Text('$value دقيقة'),
+                onTap: () => Navigator.pop(sheetContext, value),
+              ),
+            ListTile(
+              leading: const Icon(Icons.close_rounded),
+              title: const Text('إلغاء المؤقت'),
+              onTap: () => Navigator.pop(sheetContext, 0),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (minutes == null) return;
+    SongOptionsSheet._sleepTimer?.cancel();
+    if (minutes == 0) return;
+    SongOptionsSheet._sleepTimer = Timer(Duration(minutes: minutes), () async {
+      await provider.audioHandler.pause();
+    });
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('سيتم إيقاف الموسيقى بعد $minutes دقيقة.')),
+      );
+    }
   }
 
   Future<void> _choosePlaylist(
@@ -192,34 +318,71 @@ class _SongOptionsContent extends StatelessWidget {
     final title = TextEditingController(text: song.title);
     final artist = TextEditingController(text: song.artist);
     final album = TextEditingController(text: song.album);
+    final lyrics = TextEditingController(text: song.lyrics);
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: mawjaSurface2,
         title: const Text('تعديل بيانات الأغنية'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: title, decoration: const InputDecoration(labelText: 'اسم الأغنية')),
-            const SizedBox(height: 10),
-            TextField(controller: artist, decoration: const InputDecoration(labelText: 'الفنان')),
-            const SizedBox(height: 10),
-            TextField(controller: album, decoration: const InputDecoration(labelText: 'الألبوم')),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: title,
+                decoration: const InputDecoration(labelText: 'اسم الأغنية'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: artist,
+                decoration: const InputDecoration(labelText: 'الفنان'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: album,
+                decoration: const InputDecoration(labelText: 'الألبوم'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: lyrics,
+                minLines: 3,
+                maxLines: 7,
+                keyboardType: TextInputType.multiline,
+                decoration: const InputDecoration(
+                  labelText: 'كلمات الأغنية',
+                  hintText: 'أضف كلمات الأغنية هنا...',
+                  alignLabelWithHint: true,
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء')),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.pop(context, title.text.trim().isNotEmpty),
-              child: const Text('حفظ')),
+            onPressed: () =>
+                Navigator.pop(context, title.text.trim().isNotEmpty),
+            child: const Text('حفظ'),
+          ),
         ],
       ),
     );
     if (result == true) {
-      await provider.updateSongMetadata(song, title.text, artist.text, album.text);
+      await provider.updateSongMetadata(
+        song,
+        title.text,
+        artist.text,
+        album.text,
+        lyrics.text,
+      );
     }
+    title.dispose();
+    artist.dispose();
+    album.dispose();
+    lyrics.dispose();
   }
 
   String _duration(Duration duration) =>

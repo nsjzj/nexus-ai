@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../models/playlist.dart';
 import '../models/song.dart';
@@ -23,15 +25,18 @@ class MusicProvider extends ChangeNotifier {
   final FileStorageService _storage;
 
   List<Song> _songs = [];
+  List<Song> _historySongs = [];
   List<MawjaPlaylist> _playlists = [];
   final Map<String, List<Song>> _playlistTracks = {};
   List<Song> _queueSongs = [];
   StreamSubscription? _mediaSubscription;
+  StreamSubscription? _customEventSubscription;
   bool _isReady = false;
   Song? _currentSong;
   String? _activePlaylistId;
 
   List<Song> get songs => List.unmodifiable(_songs);
+  List<Song> get historySongs => List.unmodifiable(_historySongs);
   List<MawjaPlaylist> get playlists => List.unmodifiable(_playlists);
   Song? get currentSong => _currentSong;
   bool get isReady => _isReady;
@@ -43,6 +48,7 @@ class MusicProvider extends ChangeNotifier {
 
   Future<void> init() async {
     _songs = await _database.getSongs();
+    _historySongs = await _database.getPlayHistory();
     _playlists = await _database.getPlaylists();
     for (final playlist in _playlists) {
       _playlistTracks[playlist.id] =
@@ -54,19 +60,49 @@ class MusicProvider extends ChangeNotifier {
       } else {
         for (final song in _songs) {
           if (song.id == item.id) {
+            final changed = _currentSong?.id != song.id;
             _currentSong = song;
+            if (changed) unawaited(_recordPlayHistory(song.id));
             break;
           }
         }
       }
       notifyListeners();
     });
+
+    _customEventSubscription = audioHandler.customEvent.listen((event) {
+      if (event is Map && event['type'] == 'toggleLike') {
+        final mediaId = event['mediaId'] as String?;
+        if (mediaId == null) return;
+        final matches = _songs.where((song) => song.id == mediaId);
+        if (matches.isNotEmpty) {
+          toggleLiked(matches.first);
+        }
+      }
+    });
     _isReady = true;
+    notifyListeners();
+  }
+
+  Future<void> _recordPlayHistory(String songId) async {
+    try {
+      await _database.addToPlayHistory(songId);
+      _historySongs = await _database.getPlayHistory();
+      notifyListeners();
+    } catch (_) {
+      // Playback should continue even if a history write fails.
+    }
+  }
+
+  Future<void> clearPlayHistory() async {
+    await _database.clearPlayHistory();
+    _historySongs = [];
     notifyListeners();
   }
 
   Future<void> _refresh({String? playlistId}) async {
     _songs = await _database.getSongs();
+    _historySongs = await _database.getPlayHistory();
     _playlists = await _database.getPlaylists();
     if (playlistId != null) {
       _playlistTracks[playlistId] =
@@ -187,26 +223,77 @@ class MusicProvider extends ChangeNotifier {
   }
 
   Future<void> updateSongMetadata(
-      Song song, String title, String artist, String album) async {
+    Song song,
+    String title,
+    String artist,
+    String album,
+    String lyrics,
+  ) async {
     final updated = song.copyWith(
       title: title.trim(),
       artist: artist.trim().isEmpty ? 'فنان غير معروف' : artist.trim(),
       album: album.trim(),
+      lyrics: lyrics,
     );
+    await _saveSongUpdate(updated);
+  }
+
+  Future<void> updateSongCover(Song song, String sourcePath) async {
+    final newCover = await _storage.saveCover(
+      id: '${song.id}_${DateTime.now().microsecondsSinceEpoch}',
+      sourcePath: sourcePath,
+    );
+    final updated = song.copyWith(coverPath: newCover);
+    try {
+      await _saveSongUpdate(updated);
+      await _storage.deletePath(song.coverPath);
+    } catch (_) {
+      await _storage.deletePath(newCover);
+      rethrow;
+    }
+  }
+
+  Future<void> _saveSongUpdate(Song updated) async {
     await _database.updateSong(updated);
+    final index = _queueSongs.indexWhere((item) => item.id == updated.id);
+    if (index >= 0) _queueSongs[index] = updated;
     await _refresh();
-    if (_currentSong?.id == updated.id) {
-      final index = _queueSongs.indexWhere((item) => item.id == updated.id);
-      if (index >= 0) {
-        _queueSongs[index] = updated;
-        final currentIndex = audioHandler.player.currentIndex ?? index;
-        final position = audioHandler.player.position;
-        final wasPlaying = audioHandler.player.playing;
-        await audioHandler.setQueue(_queueSongs,
-            initialIndex: currentIndex,
-            initialPosition: position,
-            autoPlay: wasPlaying);
+    if (_currentSong?.id == updated.id && index >= 0) {
+      final currentIndex = audioHandler.player.currentIndex ?? index;
+      final position = audioHandler.player.position;
+      final wasPlaying = audioHandler.player.playing;
+      await audioHandler.setQueue(
+        _queueSongs,
+        initialIndex: currentIndex.clamp(0, _queueSongs.length - 1).toInt(),
+        initialPosition: position,
+        autoPlay: wasPlaying,
+      );
+    }
+  }
+
+  Future<void> renamePlaylist(MawjaPlaylist playlist, String title) async {
+    if (playlist.isSystemLiked || title.trim().isEmpty) return;
+    await _database.renamePlaylist(playlist.id, title.trim());
+    await _refresh(playlistId: playlist.id);
+  }
+
+  Future<void> updatePlaylistCover(
+      MawjaPlaylist playlist, String sourcePath) async {
+    if (playlist.isSystemLiked) return;
+    final newCover = await _storage.saveCover(
+      id: '${playlist.id}_${DateTime.now().microsecondsSinceEpoch}',
+      sourcePath: sourcePath,
+    );
+    try {
+      await _database.updatePlaylistCover(playlist.id, newCover);
+      await _refresh(playlistId: playlist.id);
+      final oldCover = playlist.coverPath;
+      if (oldCover != null && oldCover != newCover) {
+        await _storage.deletePath(oldCover);
       }
+    } catch (_) {
+      await _storage.deletePath(newCover);
+      rethrow;
     }
   }
 
@@ -228,6 +315,14 @@ class MusicProvider extends ChangeNotifier {
     await _playQueue(tracks, initialIndex: initialIndex);
   }
 
+  Future<void> _ensureNotificationPermission() async {
+    if (!Platform.isAndroid) return;
+    final status = await Permission.notification.status;
+    if (status.isDenied) {
+      await Permission.notification.request();
+    }
+  }
+
   Future<void> playSong(Song song, {List<Song>? sourceQueue}) async {
     final list = List<Song>.from(sourceQueue ?? _songs);
     var index = list.indexWhere((item) => item.id == song.id);
@@ -240,6 +335,7 @@ class MusicProvider extends ChangeNotifier {
   }
 
   Future<void> _playQueue(List<Song> songs, {int initialIndex = 0}) async {
+    await _ensureNotificationPermission();
     _queueSongs = List<Song>.from(songs);
     await audioHandler.setQueue(
       _queueSongs,
@@ -288,12 +384,14 @@ class MusicProvider extends ChangeNotifier {
 
   Future<void> disposeProvider() async {
     await _mediaSubscription?.cancel();
+    await _customEventSubscription?.cancel();
     await audioHandler.player.dispose();
   }
 
   @override
   void dispose() {
     _mediaSubscription?.cancel();
+    _customEventSubscription?.cancel();
     super.dispose();
   }
 }

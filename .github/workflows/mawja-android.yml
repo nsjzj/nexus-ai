@@ -1,0 +1,53 @@
+name: Mawja Android build
+
+on:
+  push:
+    branches:
+      - feature/mawja-music-player
+
+concurrency:
+  group: mawja-android-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mawja_flutter
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Android project files
+        shell: bash
+        run: |
+          flutter create \
+            --no-pub \
+            --platforms=android \
+            --org com.mawja \
+            --project-name mawja \
+            "$RUNNER_TEMP/mawja_android_shell"
+          rm -rf android
+          cp -R "$RUNNER_TEMP/mawja_android_shell/android" ./android
+          cp platform/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          mkdir -p android/app/src/main/res/drawable
+          cp platform/res/drawable/*.xml android/app/src/main/res/drawable/
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Analyze
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
+      - name: Build release APK
+        run: flutter build apk --release
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mawja-android-apk
+          path: mawja_flutter/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

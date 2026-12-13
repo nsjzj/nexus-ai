@@ -68,20 +68,64 @@ class MawjaAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
     };
     playbackState.add(PlaybackState(
       controls: [
+        MediaControl.custom(
+          androidIcon: 'drawable/ic_shuffle',
+          label: 'عشوائي',
+          name: 'toggleShuffle',
+        ),
         MediaControl.skipToPrevious,
         if (player.playing) MediaControl.pause else MediaControl.play,
         MediaControl.skipToNext,
-        MediaControl.stop,
+        MediaControl.custom(
+          androidIcon: 'drawable/ic_favorite',
+          label: 'إعجاب',
+          name: 'toggleLike',
+        ),
       ],
       systemActions: const {MediaAction.seek},
-      androidCompactActionIndices: const [0, 1, 2],
+      androidCompactActionIndices: const [1, 2, 3],
       processingState: processingState,
       playing: player.playing,
       updatePosition: player.position,
       bufferedPosition: event.bufferedPosition,
       speed: player.speed,
+      shuffleMode: player.shuffleModeEnabled
+          ? AudioServiceShuffleMode.all
+          : AudioServiceShuffleMode.none,
+      repeatMode: switch (player.loopMode) {
+        LoopMode.off => AudioServiceRepeatMode.none,
+        LoopMode.one => AudioServiceRepeatMode.one,
+        LoopMode.all => AudioServiceRepeatMode.all,
+      },
       queueIndex: player.currentIndex,
     ));
+  }
+
+  @override
+  Future<dynamic> customAction(
+      String name, [Map<String, dynamic>? extras]) async {
+    switch (name) {
+      case 'toggleShuffle':
+        final enabled = !player.shuffleModeEnabled;
+        await player.setShuffleModeEnabled(enabled);
+        if (playbackState.hasValue) {
+          playbackState.add(playbackState.value.copyWith(
+            shuffleMode: enabled
+                ? AudioServiceShuffleMode.all
+                : AudioServiceShuffleMode.none,
+          ));
+        }
+        break;
+      case 'toggleLike':
+        final current = mediaItem.value;
+        if (current != null) {
+          customEvent.add({
+            'type': 'toggleLike',
+            'mediaId': current.id,
+          });
+        }
+        break;
+    }
   }
 
   @override

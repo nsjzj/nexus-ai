@@ -99,6 +99,13 @@ class MiniPlayer extends StatelessWidget {
                         ),
                       ),
                     ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'السابق',
+                      onPressed: music.audioHandler.skipToPrevious,
+                      icon: const Icon(Icons.skip_previous_rounded,
+                          color: Colors.white, size: 24),
+                    ),
                     StreamBuilder<PlayerState>(
                       stream: player.playerStateStream,
                       builder: (context, snapshot) {

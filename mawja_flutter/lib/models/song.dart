@@ -9,6 +9,7 @@ class Song {
     required this.durationMs,
     required this.createdAt,
     required this.isLiked,
+    this.lyrics = '',
   });
 
   final String id;
@@ -20,6 +21,7 @@ class Song {
   final int durationMs;
   final int createdAt;
   final bool isLiked;
+  final String lyrics;
 
   Duration get duration => Duration(milliseconds: durationMs);
 
@@ -33,6 +35,7 @@ class Song {
         durationMs: (map['duration_ms'] as int?) ?? 0,
         createdAt: (map['created_at'] as int?) ?? 0,
         isLiked: ((map['is_liked'] as int?) ?? 0) == 1,
+        lyrics: (map['lyrics'] as String?) ?? '',
       );
 
   Map<String, Object?> toMap() => {
@@ -45,13 +48,16 @@ class Song {
         'duration_ms': durationMs,
         'created_at': createdAt,
         'is_liked': isLiked ? 1 : 0,
+        'lyrics': lyrics,
       };
 
   Song copyWith({
     String? title,
     String? artist,
     String? album,
+    String? coverPath,
     bool? isLiked,
+    String? lyrics,
   }) =>
       Song(
         id: id,
@@ -59,9 +65,10 @@ class Song {
         artist: artist ?? this.artist,
         album: album ?? this.album,
         filePath: filePath,
-        coverPath: coverPath,
+        coverPath: coverPath ?? this.coverPath,
         durationMs: durationMs,
         createdAt: createdAt,
         isLiked: isLiked ?? this.isLiked,
+        lyrics: lyrics ?? this.lyrics,
       );
 }
