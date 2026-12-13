@@ -28,9 +28,10 @@ jobs:
           from pathlib import Path
           import shutil
           source = Path("personal-music-player")
+          encoded = "".join((source / f"bundle.part{i:02d}").read_text().strip() for i in range(1, 11))
+          bundle = json.loads(gzip.decompress(base64.b64decode(encoded)))
           output = Path("_site")
           output.mkdir(exist_ok=True)
-          bundle = json.loads(gzip.decompress(base64.b64decode((source / "bundle.gz.b64").read_text().strip())))
           for name in ("index.html", "styles.css", "app.js"):
               (output / name).write_text(bundle[name], encoding="utf-8")
           for name in ("manifest.json", "sw.js"):
