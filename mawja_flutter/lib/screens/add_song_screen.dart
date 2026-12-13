@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_cropper/image_cropper.dart';
@@ -21,6 +22,7 @@ class _AddSongScreenState extends State<AddSongScreen> {
   final _artist = TextEditingController();
   final _album = TextEditingController();
   PlatformFile? _audio;
+  Uint8List? _audioBytes;
   String? _coverPath;
   Duration? _duration;
   bool _busy = false;
@@ -34,17 +36,19 @@ class _AddSongScreenState extends State<AddSongScreen> {
   }
 
   Future<void> _pickAudio() async {
-    final result = await FilePicker.platform.pickFiles(
+    final file = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: const ['mp3'],
-      allowMultiple: false,
-      withData: false,
     );
-    if (result == null || result.files.isEmpty) return;
-    final file = result.files.single;
-    if (file.path == null && file.bytes == null) {
-      _message('تعذر قراءة الملف المحدد.');
-      return;
+    if (file == null) return;
+    Uint8List? fileBytes;
+    if (file.path == null) {
+      try {
+        fileBytes = await file.readAsBytes();
+      } catch (error) {
+        _message('تعذر قراءة الملف المحدد: $error');
+        return;
+      }
     }
     Duration? duration;
     if (file.path != null) {
@@ -59,6 +63,7 @@ class _AddSongScreenState extends State<AddSongScreen> {
     }
     setState(() {
       _audio = file;
+      _audioBytes = fileBytes;
       _duration = duration;
       if (_title.text.trim().isEmpty) {
         _title.text = file.name.replaceFirst(RegExp(r'\.mp3$', caseSensitive: false), '');
@@ -104,7 +109,7 @@ class _AddSongScreenState extends State<AddSongScreen> {
     try {
       await MusicScope.of(context).addSong(
         audioPath: _audio!.path ?? '',
-        audioBytes: _audio!.bytes,
+        audioBytes: _audioBytes,
         fileName: _audio!.name,
         coverPath: _coverPath!,
         title: _title.text,
@@ -118,6 +123,7 @@ class _AddSongScreenState extends State<AddSongScreen> {
       _album.clear();
       setState(() {
         _audio = null;
+        _audioBytes = null;
         _coverPath = null;
         _duration = null;
       });
