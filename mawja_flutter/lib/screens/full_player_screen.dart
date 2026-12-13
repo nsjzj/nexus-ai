@@ -379,28 +379,79 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
   }
 
   Future<void> _showLyrics(BuildContext context, Song song) async {
+    final lyrics = song.lyrics.trim();
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF121216),
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('كلمات الأغنية',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 20),
-              const Icon(Icons.lyrics_outlined,
-                  size: 40, color: mawjaTextMuted),
-              const SizedBox(height: 12),
-              const Text('لا توجد كلمات محفوظة لهذه الأغنية.',
-                  style: TextStyle(color: mawjaTextMuted)),
-              const SizedBox(height: 8),
-            ],
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * .68,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 22, 24, 18),
+            child: Column(
+              children: [
+                const Text(
+                  'كلمات الأغنية',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  song.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: mawjaTextMuted,
+                    fontSize: 12,
+                  ),
+                ),
+                const Divider(height: 26, color: Color(0xFF2B2B32)),
+                Expanded(
+                  child: lyrics.isEmpty
+                      ? const Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.lyrics_outlined,
+                                size: 42,
+                                color: mawjaTextMuted,
+                              ),
+                              SizedBox(height: 14),
+                              Text(
+                                'لا توجد كلمات محفوظة لهذه الأغنية.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: mawjaTextMuted),
+                              ),
+                              SizedBox(height: 8),
+                              Text(
+                                'أضفها من خيارات الأغنية ثم تعديل البيانات.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: mawjaTextMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : SingleChildScrollView(
+                          child: SelectableText(
+                            lyrics,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              height: 2,
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
