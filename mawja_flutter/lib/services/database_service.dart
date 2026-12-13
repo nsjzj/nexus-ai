@@ -15,7 +15,7 @@ class DatabaseService {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'mawja_library.db'),
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE songs (
@@ -50,10 +50,16 @@ class DatabaseService {
         ''');
         await db.insert('playlists', {
           'id': 'liked',
-          'title': 'أعجبتني',
+          'title': 'أغاني عجبتني',
           'is_system_liked': 1,
           'created_at': DateTime.now().millisecondsSinceEpoch,
         });
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.update('playlists', {'title': 'أغاني عجبتني'},
+              where: 'id = ?', whereArgs: ['liked']);
+        }
       },
     );
     await _database!.execute('PRAGMA foreign_keys = ON');
@@ -68,10 +74,8 @@ class DatabaseService {
 
   Future<List<MawjaPlaylist>> getPlaylists() async {
     final db = await database;
-    final rows = await db.query(
-      'playlists',
-      orderBy: 'is_system_liked DESC, created_at DESC',
-    );
+    final rows = await db.query('playlists',
+        orderBy: 'is_system_liked DESC, created_at DESC');
     return rows.map(MawjaPlaylist.fromMap).toList();
   }
 
@@ -88,7 +92,8 @@ class DatabaseService {
 
   Future<void> insertSong(Song song) async {
     final db = await database;
-    await db.insert('songs', song.toMap(), conflictAlgorithm: ConflictAlgorithm.abort);
+    await db.insert('songs', song.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.abort);
   }
 
   Future<void> setLiked(String songId, bool liked) async {
@@ -101,18 +106,15 @@ class DatabaseService {
           'SELECT COALESCE(MAX(position), -1) + 1 AS next FROM playlist_songs WHERE playlist_id = ?',
           ['liked'],
         );
-        await txn.insert(
-          'playlist_songs',
-          {
-            'playlist_id': 'liked',
-            'song_id': songId,
-            'position': Sqflite.firstIntValue(current) ?? 0,
-          },
-          conflictAlgorithm: ConflictAlgorithm.ignore,
-        );
+        await txn.insert('playlist_songs', {
+          'playlist_id': 'liked',
+          'song_id': songId,
+          'position': Sqflite.firstIntValue(current) ?? 0,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
       } else {
         await txn.delete('playlist_songs',
-            where: 'playlist_id = ? AND song_id = ?', whereArgs: ['liked', songId]);
+            where: 'playlist_id = ? AND song_id = ?',
+            whereArgs: ['liked', songId]);
       }
     });
   }
@@ -127,29 +129,34 @@ class DatabaseService {
     });
   }
 
+  Future<void> renamePlaylist(String id, String title) async {
+    if (id == 'liked') return;
+    final db = await database;
+    await db.update('playlists', {'title': title},
+        where: 'id = ?', whereArgs: [id]);
+  }
+
   Future<void> addSongToPlaylist(String playlistId, String songId) async {
     final db = await database;
     final current = await db.rawQuery(
       'SELECT COALESCE(MAX(position), -1) + 1 AS next FROM playlist_songs WHERE playlist_id = ?',
       [playlistId],
     );
-    await db.insert(
-      'playlist_songs',
-      {
-        'playlist_id': playlistId,
-        'song_id': songId,
-        'position': Sqflite.firstIntValue(current) ?? 0,
-      },
-      conflictAlgorithm: ConflictAlgorithm.ignore,
-    );
+    await db.insert('playlist_songs', {
+      'playlist_id': playlistId,
+      'song_id': songId,
+      'position': Sqflite.firstIntValue(current) ?? 0,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
   Future<void> removeSongFromPlaylist(String playlistId, String songId) async {
     final db = await database;
     await db.delete('playlist_songs',
-        where: 'playlist_id = ? AND song_id = ?', whereArgs: [playlistId, songId]);
+        where: 'playlist_id = ? AND song_id = ?',
+        whereArgs: [playlistId, songId]);
     if (playlistId == 'liked') {
-      await db.update('songs', {'is_liked': 0}, where: 'id = ?', whereArgs: [songId]);
+      await db.update('songs', {'is_liked': 0},
+          where: 'id = ?', whereArgs: [songId]);
     }
   }
 
@@ -158,12 +165,9 @@ class DatabaseService {
     await db.transaction((txn) async {
       final batch = txn.batch();
       for (var i = 0; i < songIds.length; i++) {
-        batch.update(
-          'playlist_songs',
-          {'position': i},
-          where: 'playlist_id = ? AND song_id = ?',
-          whereArgs: [playlistId, songIds[i]],
-        );
+        batch.update('playlist_songs', {'position': i},
+            where: 'playlist_id = ? AND song_id = ?',
+            whereArgs: [playlistId, songIds[i]]);
       }
       await batch.commit(noResult: true);
     });
@@ -175,6 +179,7 @@ class DatabaseService {
       'title': song.title,
       'artist': song.artist,
       'album': song.album,
+      'cover_path': song.coverPath,
     }, where: 'id = ?', whereArgs: [song.id]);
   }
 
@@ -190,7 +195,8 @@ class DatabaseService {
     if (id == 'liked') return;
     final db = await database;
     await db.transaction((txn) async {
-      await txn.delete('playlist_songs', where: 'playlist_id = ?', whereArgs: [id]);
+      await txn.delete('playlist_songs',
+          where: 'playlist_id = ?', whereArgs: [id]);
       await txn.delete('playlists', where: 'id = ?', whereArgs: [id]);
     });
   }
