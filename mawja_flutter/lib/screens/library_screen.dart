@@ -4,9 +4,11 @@ import '../app.dart';
 import '../models/playlist.dart';
 import '../models/song.dart';
 import '../providers/music_provider.dart';
+import '../widgets/artwork.dart';
 import '../widgets/playlist_artwork.dart';
 import '../widgets/song_options_sheet.dart';
 import '../widgets/song_tile.dart';
+import 'library_collection_screen.dart';
 import 'playlist_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -38,7 +40,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final songs = music.songs
         .where((s) =>
             s.title.toLowerCase().contains(query) ||
-            s.artist.toLowerCase().contains(query))
+            s.artist.toLowerCase().contains(query) ||
+            s.album.toLowerCase().contains(query))
         .toList();
 
     return Stack(
@@ -55,6 +58,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             fontSize: 28, fontWeight: FontWeight.w900)),
                   ),
                   IconButton(
+                    tooltip: 'بحث في المكتبة',
                     onPressed: () => setState(() {
                       _searching = !_searching;
                       _search.clear();
@@ -79,32 +83,50 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
                 ),
               ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-              child: Row(
+            SizedBox(
+              height: 48,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                scrollDirection: Axis.horizontal,
                 children: [
-                  _FilterPill(
-                    text: 'قوائم التشغيل',
-                    selected: _filter == 'قوائم التشغيل',
-                    onTap: () => setState(() => _filter = 'قوائم التشغيل'),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterPill(
-                    text: 'الأغاني',
-                    selected: _filter == 'الأغاني',
-                    onTap: () => setState(() => _filter = 'الأغاني'),
-                  ),
+                  for (final item in [
+                    'قوائم التشغيل',
+                    'الأغاني',
+                    'الألبومات',
+                    'الفنانون',
+                  ])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: _FilterPill(
+                        text: item,
+                        selected: _filter == item,
+                        onTap: () => setState(() => _filter = item),
+                      ),
+                    ),
                 ],
               ),
             ),
+            const SizedBox(height: 6),
             Expanded(
-              child: _filter == 'قوائم التشغيل'
-                  ? _PlaylistList(
-                      playlists: playlists,
-                      provider: music,
-                      onTap: (playlist) => _openPlaylist(context, playlist),
-                    )
-                  : _SongsList(songs: songs, provider: music),
+              child: switch (_filter) {
+                'قوائم التشغيل' => _PlaylistList(
+                    playlists: playlists,
+                    provider: music,
+                    onTap: (playlist) => _openPlaylist(context, playlist),
+                  ),
+                'الأغاني' => _SongsList(songs: songs, provider: music),
+                'الألبومات' => _GroupedList(
+                    groups: _group(songs, (song) =>
+                        song.album.trim().isEmpty ? 'بدون ألبوم' : song.album),
+                    provider: music,
+                    circular: false,
+                  ),
+                _ => _GroupedList(
+                    groups: _group(songs, (song) => song.artist),
+                    provider: music,
+                    circular: true,
+                  ),
+              },
             ),
           ],
         ),
@@ -121,12 +143,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
               ),
               icon: const Icon(Icons.add_rounded),
-              label: const Text('+ جديدة',
+              label: const Text('جديدة',
                   style: TextStyle(fontWeight: FontWeight.w800)),
             ),
           ),
       ],
     );
+  }
+
+  Map<String, List<Song>> _group(
+      List<Song> songs, String Function(Song) keyOf) {
+    final result = <String, List<Song>>{};
+    for (final song in songs) {
+      final key = keyOf(song).trim();
+      result.putIfAbsent(key.isEmpty ? 'غير معروف' : key, () => []).add(song);
+    }
+    return result;
   }
 
   Future<void> _createPlaylist(
@@ -163,6 +195,33 @@ class _LibraryScreenState extends State<LibraryScreen> {
       builder: (_) => PlaylistScreen(playlist: playlist),
     ));
   }
+}
+
+class _FilterPill extends StatelessWidget {
+  const _FilterPill({
+    required this.text,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String text;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ChoiceChip(
+        label: Text(text),
+        selected: selected,
+        onSelected: (_) => onTap(),
+        backgroundColor: mawjaSurface,
+        selectedColor: Colors.white,
+        labelStyle: TextStyle(
+          color: selected ? Colors.black : Colors.white,
+          fontWeight: FontWeight.w700,
+        ),
+        showCheckmark: false,
+        side: BorderSide.none,
+      );
 }
 
 class _PlaylistList extends StatelessWidget {
@@ -259,8 +318,7 @@ class _PlaylistRow extends StatelessWidget {
               : '${provider.playlistTracks(playlist.id).length} أغنية',
           style: const TextStyle(color: mawjaTextMuted, fontSize: 12),
         ),
-        trailing:
-            const Icon(Icons.more_vert_rounded, color: mawjaTextMuted),
+        trailing: const Icon(Icons.more_vert_rounded, color: mawjaTextMuted),
       );
 }
 
@@ -298,29 +356,62 @@ class _SongsList extends StatelessWidget {
   }
 }
 
-class _FilterPill extends StatelessWidget {
-  const _FilterPill(
-      {required this.text, required this.selected, required this.onTap});
+class _GroupedList extends StatelessWidget {
+  const _GroupedList({
+    required this.groups,
+    required this.provider,
+    required this.circular,
+  });
 
-  final String text;
-  final bool selected;
-  final VoidCallback onTap;
+  final Map<String, List<Song>> groups;
+  final MusicProvider provider;
+  final bool circular;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
-          decoration: BoxDecoration(
-            color: selected ? Colors.white : mawjaSurface,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(text,
-              style: TextStyle(
-                  color: selected ? Colors.black : Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700)),
-        ),
+  Widget build(BuildContext context) {
+    if (groups.isEmpty) {
+      return const Center(
+        child: Text('ما فيه عناصر لعرضها بعد.',
+            style: TextStyle(color: mawjaTextMuted)),
       );
+    }
+    final keys = groups.keys.toList();
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 90),
+      itemCount: keys.length,
+      itemBuilder: (context, index) {
+        final name = keys[index];
+        final tracks = groups[name]!;
+        final first = tracks.first;
+        return ListTile(
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+          leading: ClipRRect(
+            borderRadius:
+                BorderRadius.circular(circular ? 32 : 8),
+            child: MawjaArtwork(
+              path: first.coverPath,
+              size: 54,
+              radius: circular ? 28 : 8,
+            ),
+          ),
+          title: Text(name,
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(
+            circular
+                ? '${tracks.length} أغنية • فنان'
+                : '${tracks.length} أغنية • ألبوم',
+            style: const TextStyle(color: mawjaTextMuted, fontSize: 12),
+          ),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => LibraryCollectionScreen(
+              title: name,
+              songs: tracks,
+              circularArtwork: circular,
+            ),
+          )),
+        );
+      },
+    );
+  }
 }
