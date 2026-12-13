@@ -1,0 +1,115 @@
+name: Build Mawja Flutter Release APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mawja_flutter/**'
+      - '.github/workflows/build_apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mawja-flutter-release
+  cancel-in-progress: true
+
+jobs:
+  build-release:
+    name: Build Android Release
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mawja_flutter
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          channel: stable
+          version: 3.50.0
+          cache: true
+
+      - name: Generate native Android project files
+        shell: bash
+        run: |
+          flutter create \
+            --no-pub \
+            --platforms=android \
+            --org com.mawja \
+            --project-name mawja \
+            "$RUNNER_TEMP/mawja_android_shell"
+          rm -rf android
+          cp -R "$RUNNER_TEMP/mawja_android_shell/android" ./android
+          cp platform/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Format Dart source
+        run: dart format lib
+
+      - name: Analyze source
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
+
+      - name: Build installable Release APK
+        run: |
+          flutter build apk \
+            --release \
+            --build-name="1.0.${{ github.run_number }}" \
+            --build-number="${{ github.run_number }}"
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          if ! "$APKSIGNER" verify "$APK"; then
+            echo "Release template returned an unsigned APK; signing it for direct installation."
+            mkdir -p "$RUNNER_TEMP/mawja-signing"
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/mawja-signing/mawja-release.jks" \
+              -storepass mawja-build-only \
+              -keypass mawja-build-only \
+              -alias mawja \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Mawja Local Build, OU=Android, O=Mawja, C=OM"
+            "$APKSIGNER" sign \
+              --ks "$RUNNER_TEMP/mawja-signing/mawja-release.jks" \
+              --ks-pass pass:mawja-build-only \
+              --key-pass pass:mawja-build-only \
+              --out "$RUNNER_TEMP/app-release-signed.apk" \
+              "$APK"
+            mv "$RUNNER_TEMP/app-release-signed.apk" "$APK"
+          fi
+          "$APKSIGNER" verify --verbose "$APK"
+
+      - name: Prepare release file
+        run: cp build/app/outputs/flutter-apk/app-release.apk app-release.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mawja-Release-APK
+          path: mawja_flutter/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mawja-flutter-v1.0.${{ github.run_number }}
+          name: موجة Flutter 1.0.${{ github.run_number }}
+          body: |
+            إصدار Android أصلي مبني باستخدام Flutter.
+            الملف app-release.apk جاهز للتثبيت المباشر.
+            ملاحظة: في حال عدم ضبط مفتاح توقيع دائم، يستخدم هذا البناء مفتاح CI مؤقتاً.
+          files: mawja_flutter/app-release.apk
+          overwrite_files: true
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
