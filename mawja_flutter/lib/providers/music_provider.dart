@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../models/playlist.dart';
 import '../models/song.dart';
@@ -285,6 +287,14 @@ class MusicProvider extends ChangeNotifier {
     await _playQueue(tracks, initialIndex: initialIndex);
   }
 
+  Future<void> _ensureNotificationPermission() async {
+    if (!Platform.isAndroid) return;
+    final status = await Permission.notification.status;
+    if (status.isDenied) {
+      await Permission.notification.request();
+    }
+  }
+
   Future<void> playSong(Song song, {List<Song>? sourceQueue}) async {
     final list = List<Song>.from(sourceQueue ?? _songs);
     var index = list.indexWhere((item) => item.id == song.id);
@@ -297,6 +307,7 @@ class MusicProvider extends ChangeNotifier {
   }
 
   Future<void> _playQueue(List<Song> songs, {int initialIndex = 0}) async {
+    await _ensureNotificationPermission();
     _queueSongs = List<Song>.from(songs);
     await audioHandler.setQueue(
       _queueSongs,
