@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
-import '../widgets/artwork.dart';
+import '../providers/music_provider.dart';
 import '../widgets/song_options_sheet.dart';
 import '../widgets/song_tile.dart';
 
@@ -86,7 +86,7 @@ class HistoryScreen extends StatelessWidget {
   }
 
   Future<void> _confirmClear(
-      BuildContext context, dynamic music) async {
+      BuildContext context, MusicProvider music) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
