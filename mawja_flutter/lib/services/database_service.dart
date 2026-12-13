@@ -15,7 +15,7 @@ class DatabaseService {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       p.join(root, 'mawja_library.db'),
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE songs (
@@ -50,6 +50,16 @@ class DatabaseService {
             FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE
           )
         ''');
+        await db.execute('''
+          CREATE TABLE play_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            song_id TEXT NOT NULL,
+            played_at INTEGER NOT NULL,
+            FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE
+          )
+        ''');
+        await db.execute(
+            'CREATE INDEX idx_play_history_played_at ON play_history(played_at DESC)');
         await db.insert('playlists', {
           'id': 'liked',
           'title': 'أغاني عجبتني',
@@ -67,6 +77,18 @@ class DatabaseService {
         }
         if (oldVersion < 4) {
           await db.execute("ALTER TABLE songs ADD COLUMN lyrics TEXT NOT NULL DEFAULT ''");
+        }
+        if (oldVersion < 5) {
+          await db.execute('''
+            CREATE TABLE play_history (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              song_id TEXT NOT NULL,
+              played_at INTEGER NOT NULL,
+              FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE
+            )
+          ''');
+          await db.execute(
+              'CREATE INDEX idx_play_history_played_at ON play_history(played_at DESC)');
         }
       },
     );
@@ -96,6 +118,30 @@ class DatabaseService {
       ORDER BY playlist_songs.position ASC
     ''', [playlistId]);
     return rows.map(Song.fromMap).toList();
+  }
+
+  Future<void> addToPlayHistory(String songId) async {
+    final db = await database;
+    await db.insert('play_history', {
+      'song_id': songId,
+      'played_at': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  Future<List<Song>> getPlayHistory({int limit = 100}) async {
+    final db = await database;
+    final rows = await db.rawQuery('''
+      SELECT songs.* FROM play_history
+      INNER JOIN songs ON songs.id = play_history.song_id
+      ORDER BY play_history.played_at DESC, play_history.id DESC
+      LIMIT ?
+    ''', [limit]);
+    return rows.map(Song.fromMap).toList();
+  }
+
+  Future<void> clearPlayHistory() async {
+    final db = await database;
+    await db.delete('play_history');
   }
 
   Future<void> insertSong(Song song) async {
