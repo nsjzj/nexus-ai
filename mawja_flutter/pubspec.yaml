@@ -1,0 +1,30 @@
+name: mawja
+description: مشغل موسيقى عربي أصلي لأجهزة Android
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.11.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  audio_service: ^0.18.19
+  just_audio: ^0.10.6
+  file_picker: ^13.6.1
+  image_picker: ^1.2.4
+  image_cropper: ^14.0.0
+  palette_generator: ^0.3.3+7
+  sqflite: ^2.4.7
+  path_provider: ^2.1.6
+  path: ^1.9.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
