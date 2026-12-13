@@ -26,7 +26,7 @@ class PlaylistArtwork extends StatelessWidget {
       size: size,
       radius: radius,
       isLiked: playlist.isSystemLiked,
-      path: playlist.isSystemLiked ? null : firstSong?.coverPath,
+      path: playlist.isSystemLiked ? null : (playlist.coverPath ?? firstSong?.coverPath),
     );
   }
 }
