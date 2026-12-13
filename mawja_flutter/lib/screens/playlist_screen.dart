@@ -19,7 +19,7 @@ class PlaylistScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final music = MusicScope.of(context);
     final activePlaylist = music.playlists.firstWhere(
-      (item) => item.id == activePlaylist.id,
+      (item) => item.id == playlist.id,
       orElse: () => playlist,
     );
     final tracks = music.playlistTracks(activePlaylist.id);
@@ -48,7 +48,7 @@ class PlaylistScreen extends StatelessWidget {
             child: Row(
               children: [
                 PlaylistArtwork(
-                    playlist: playlist, provider: music, size: 116, radius: 13),
+                    playlist: activePlaylist, provider: music, size: 116, radius: 13),
                 const SizedBox(width: 17),
                 Expanded(
                   child: Column(
