@@ -25,6 +25,7 @@ class MusicProvider extends ChangeNotifier {
   final FileStorageService _storage;
 
   List<Song> _songs = [];
+  List<Song> _historySongs = [];
   List<MawjaPlaylist> _playlists = [];
   final Map<String, List<Song>> _playlistTracks = {};
   List<Song> _queueSongs = [];
@@ -35,6 +36,7 @@ class MusicProvider extends ChangeNotifier {
   String? _activePlaylistId;
 
   List<Song> get songs => List.unmodifiable(_songs);
+  List<Song> get historySongs => List.unmodifiable(_historySongs);
   List<MawjaPlaylist> get playlists => List.unmodifiable(_playlists);
   Song? get currentSong => _currentSong;
   bool get isReady => _isReady;
@@ -46,6 +48,7 @@ class MusicProvider extends ChangeNotifier {
 
   Future<void> init() async {
     _songs = await _database.getSongs();
+    _historySongs = await _database.getPlayHistory();
     _playlists = await _database.getPlaylists();
     for (final playlist in _playlists) {
       _playlistTracks[playlist.id] =
@@ -57,7 +60,9 @@ class MusicProvider extends ChangeNotifier {
       } else {
         for (final song in _songs) {
           if (song.id == item.id) {
+            final changed = _currentSong?.id != song.id;
             _currentSong = song;
+            if (changed) unawaited(_recordPlayHistory(song.id));
             break;
           }
         }
@@ -76,6 +81,22 @@ class MusicProvider extends ChangeNotifier {
       }
     });
     _isReady = true;
+    notifyListeners();
+  }
+
+  Future<void> _recordPlayHistory(String songId) async {
+    try {
+      await _database.addToPlayHistory(songId);
+      _historySongs = await _database.getPlayHistory();
+      notifyListeners();
+    } catch (_) {
+      // Playback should continue even if a history write fails.
+    }
+  }
+
+  Future<void> clearPlayHistory() async {
+    await _database.clearPlayHistory();
+    _historySongs = [];
     notifyListeners();
   }
 
