@@ -19,6 +19,15 @@
 3. انتظر نجاح سير العمل **Deploy Mawja PWA to GitHub Pages**.
 4. انسخ عنوان الصفحة الظاهر في **Settings → Pages**.
 
+
+## ملاحظة تفعيل Pages
+يتطلب أول نشر إجراءً من مالك المستودع لأن صلاحية الربط لا تستطيع تفعيل GitHub Pages نيابةً عنه:
+1. في المستودع افتح **Settings → Pages**.
+2. تحت **Build and deployment** اختر **Source: GitHub Actions**.
+3. افتح **Actions → Deploy Mawja PWA to GitHub Pages → Run workflow** وشغّل الفرع `main`.
+4. بعد نجاح النشر سيظهر رابط التطبيق في **Settings → Pages**، ويكون غالباً `https://nsjzj.github.io/nexus-ai/`.
+
+
 ## التثبيت على أندرويد
 1. افتح رابط Pages في Google Chrome.
 2. من قائمة ⋮ اختر **Install app** أو **Add to Home screen**.
