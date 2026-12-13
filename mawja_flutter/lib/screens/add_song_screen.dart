@@ -31,13 +31,9 @@ class _AddSongScreenState extends State<AddSongScreen> {
   }
 
   Future<void> _pickAudio() async {
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.audio,
-      allowMultiple: true,
-      withData: true,
-    );
-    if (result == null || result.files.isEmpty) return;
-    final supported = result.files.where((file) {
+    final files = await FilePicker.pickFiles(type: FileType.audio);
+    if (files.isEmpty) return;
+    final supported = files.where((file) {
       final ext = (file.extension ?? '').toLowerCase();
       return const {
         'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'wma'
@@ -48,7 +44,7 @@ class _AddSongScreenState extends State<AddSongScreen> {
       return;
     }
     setState(() => _audioFiles = supported);
-    if (supported.length != result.files.length) {
+    if (supported.length != files.length) {
       _message('تم تجاهل الملفات ذات الصيغ غير المدعومة.');
     }
   }
