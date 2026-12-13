@@ -1,0 +1,16 @@
+{
+  "name": "موجة — مشغل الموسيقى الشخصي",
+  "short_name": "موجة",
+  "description": "مكتبتك الموسيقية الخاصة، محلياً على جهازك.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090a0f",
+  "theme_color": "#090a0f",
+  "icons": [
+    {"src":"./assets/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}
+  ]
+}
