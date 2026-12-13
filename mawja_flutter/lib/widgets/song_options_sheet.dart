@@ -304,41 +304,71 @@ class _SongOptionsContent extends StatelessWidget {
     final title = TextEditingController(text: song.title);
     final artist = TextEditingController(text: song.artist);
     final album = TextEditingController(text: song.album);
+    final lyrics = TextEditingController(text: song.lyrics);
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: mawjaSurface2,
         title: const Text('تعديل بيانات الأغنية'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: title,
-                decoration: const InputDecoration(labelText: 'اسم الأغنية')),
-            const SizedBox(height: 10),
-            TextField(controller: artist,
-                decoration: const InputDecoration(labelText: 'الفنان')),
-            const SizedBox(height: 10),
-            TextField(controller: album,
-                decoration: const InputDecoration(labelText: 'الألبوم')),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: title,
+                decoration: const InputDecoration(labelText: 'اسم الأغنية'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: artist,
+                decoration: const InputDecoration(labelText: 'الفنان'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: album,
+                decoration: const InputDecoration(labelText: 'الألبوم'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: lyrics,
+                minLines: 3,
+                maxLines: 7,
+                keyboardType: TextInputType.multiline,
+                decoration: const InputDecoration(
+                  labelText: 'كلمات الأغنية',
+                  hintText: 'أضف كلمات الأغنية هنا...',
+                  alignLabelWithHint: true,
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('إلغاء')),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
           FilledButton(
-              onPressed: () =>
-                  Navigator.pop(context, title.text.trim().isNotEmpty),
-              child: const Text('حفظ')),
+            onPressed: () =>
+                Navigator.pop(context, title.text.trim().isNotEmpty),
+            child: const Text('حفظ'),
+          ),
         ],
       ),
     );
     if (result == true) {
-      await provider.updateSongMetadata(song, title.text, artist.text, album.text);
+      await provider.updateSongMetadata(
+        song,
+        title.text,
+        artist.text,
+        album.text,
+        lyrics.text,
+      );
     }
     title.dispose();
     artist.dispose();
     album.dispose();
+    lyrics.dispose();
   }
 
   String _duration(Duration duration) =>
