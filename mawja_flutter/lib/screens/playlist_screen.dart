@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:palette_generator/palette_generator.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../app.dart';
@@ -43,62 +46,21 @@ class PlaylistScreen extends StatelessWidget {
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 6, 22, 18),
-            child: Row(
-              children: [
-                PlaylistArtwork(
-                    playlist: activePlaylist, provider: music, size: 116, radius: 13),
-                const SizedBox(width: 17),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        activePlaylist.isSystemLiked ? 'قائمة تشغيل مثبّتة' : 'قائمة تشغيل',
-                        style: const TextStyle(
-                            color: mawjaTextMuted, fontSize: 12),
-                      ),
-                      const SizedBox(height: 7),
-                      Text(activePlaylist.title,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w900, fontSize: 22)),
-                      const SizedBox(height: 5),
-                      Text('${tracks.length} أغنية',
-                          style: const TextStyle(
-                              color: mawjaTextMuted, fontSize: 12)),
-                      const SizedBox(height: 13),
-                      Row(
-                        children: [
-                          FilledButton.icon(
-                            onPressed: tracks.isEmpty
-                                ? null
-                                : () => music.playPlaylist(activePlaylist.id),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: Colors.black,
-                            ),
-                            icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text('تشغيل'),
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton.filledTonal(
-                            onPressed: tracks.isEmpty
-                                ? null
-                                : () async {
-                                    await music.playPlaylist(activePlaylist.id);
-                                    await music.audioHandler.player
-                                        .setShuffleModeEnabled(true);
-                                  },
-                            icon: const Icon(Icons.shuffle_rounded),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+          _PlaylistHero(
+            playlist: activePlaylist,
+            provider: music,
+            count: tracks.length,
+            onMenu: () => _playlistMenu(context, music),
+            onPlay: tracks.isEmpty ? null : () => music.playPlaylist(activePlaylist.id),
+            onShuffle: tracks.isEmpty
+                ? null
+                : () async {
+                    await music.playPlaylist(activePlaylist.id);
+                    await music.audioHandler.player.setShuffleModeEnabled(true);
+                  },
+            onAdd: activePlaylist.isSystemLiked
+                ? null
+                : () => _addSongs(context, music, tracks),
           ),
           if (tracks.isNotEmpty)
             Padding(
@@ -353,4 +315,157 @@ class _EmptyPlaylist extends StatelessWidget {
           ],
         ),
       );
+}
+
+
+final Map<String, Future<Color>> _playlistToneCache = {};
+
+Future<Color> _playlistTone(String? path) {
+  if (path == null || path.isEmpty) {
+    return Future.value(const Color(0xFF28212F));
+  }
+  return _playlistToneCache.putIfAbsent(path, () async {
+    try {
+      final palette = await PaletteGenerator.fromImageProvider(
+        FileImage(File(path)),
+        size: const Size(96, 96),
+        maximumColorCount: 12,
+      );
+      final source = palette.dominantColor?.color ??
+          palette.darkVibrantColor?.color ??
+          const Color(0xFF65456C);
+      return HSLColor.fromColor(source)
+          .withLightness(.24)
+          .withSaturation(.58)
+          .toColor();
+    } catch (_) {
+      return const Color(0xFF28212F);
+    }
+  });
+}
+
+class _PlaylistHero extends StatelessWidget {
+  const _PlaylistHero({
+    required this.playlist,
+    required this.provider,
+    required this.count,
+    required this.onMenu,
+    required this.onPlay,
+    required this.onShuffle,
+    required this.onAdd,
+  });
+
+  final MawjaPlaylist playlist;
+  final MusicProvider provider;
+  final int count;
+  final VoidCallback onMenu;
+  final VoidCallback? onPlay;
+  final VoidCallback? onShuffle;
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final tracks = provider.playlistTracks(playlist.id);
+    final coverPath = playlist.coverPath ??
+        (tracks.isEmpty ? null : tracks.first.coverPath);
+    return FutureBuilder<Color>(
+      future: _playlistTone(coverPath),
+      builder: (context, snapshot) {
+        final tone = snapshot.data ?? const Color(0xFF28212F);
+        final lower = Color.lerp(tone, Colors.black, .78)!;
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [tone, Color.lerp(tone, lower, .58)!, lower],
+            ),
+          ),
+          child: Column(
+            children: [
+              const SizedBox(height: 2),
+              Container(
+                decoration: BoxDecoration(
+                  boxShadow: [
+                    BoxShadow(
+                      color: tone.withOpacity(.55),
+                      blurRadius: 38,
+                      spreadRadius: 4,
+                    ),
+                  ],
+                ),
+                child: PlaylistArtwork(
+                  playlist: playlist,
+                  provider: provider,
+                  size: 174,
+                  radius: 13,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                playlist.title,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 25, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                playlist.isSystemLiked
+                    ? 'قائمة الموسيقى المفضلة • $count أغنية'
+                    : '$count أغنية • قائمة تشغيل',
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton.filledTonal(
+                    tooltip: 'خيارات القائمة',
+                    onPressed: onMenu,
+                    icon: const Icon(Icons.more_horiz_rounded),
+                  ),
+                  const SizedBox(width: 22),
+                  SizedBox(
+                    width: 58,
+                    height: 58,
+                    child: IconButton.filled(
+                      tooltip: 'تشغيل',
+                      onPressed: onPlay,
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: Colors.black,
+                      ),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 34),
+                    ),
+                  ),
+                  const SizedBox(width: 22),
+                  IconButton.filledTonal(
+                    tooltip: 'إضافة أغاني',
+                    onPressed: onAdd,
+                    icon: const Icon(Icons.playlist_add_rounded),
+                  ),
+                ],
+              ),
+              if (onShuffle != null)
+                Align(
+                  alignment: Alignment.center,
+                  child: TextButton.icon(
+                    onPressed: onShuffle,
+                    icon: const Icon(Icons.shuffle_rounded, size: 17),
+                    label: const Text('تشغيل عشوائي'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white70,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
