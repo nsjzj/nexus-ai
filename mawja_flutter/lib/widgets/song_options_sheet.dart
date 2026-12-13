@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../app.dart';
 import '../models/playlist.dart';
@@ -89,9 +90,7 @@ class _SongOptionsContent extends StatelessWidget {
                 _QuickAction(
                   icon: Icons.playlist_add_rounded,
                   label: 'حفظ بقائمة',
-                  onTap: () async {
-                    await _choosePlaylist(context, playlists);
-                  },
+                  onTap: () async => _choosePlaylist(context, playlists),
                 ),
                 _QuickAction(
                   icon: Icons.queue_music_rounded,
@@ -112,15 +111,35 @@ class _SongOptionsContent extends StatelessWidget {
               ],
             ),
             const Divider(color: Color(0xFF2A2A30), height: 30),
-            if (playlistId != null && playlistId != 'liked')
-              _MenuRow(
-                icon: Icons.remove_circle_outline,
-                title: 'إزالة من القائمة',
-                onTap: () async {
-                  Navigator.pop(context);
-                  await provider.removeSongFromPlaylist(playlistId!, song);
-                },
-              ),
+            _MenuRow(
+              icon: Icons.image_outlined,
+              title: 'تغيير صورة الغلاف',
+              onTap: () async {
+                Navigator.pop(context);
+                final image = await ImagePicker().pickImage(
+                  source: ImageSource.gallery,
+                  imageQuality: 95,
+                );
+                if (image == null) return;
+                try {
+                  await provider.updateSongCover(song, image.path);
+                } catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('تعذر تغيير الغلاف: $error')),
+                    );
+                  }
+                }
+              },
+            ),
+            _MenuRow(
+              icon: Icons.drive_file_rename_outline_rounded,
+              title: 'إعادة تسمية الأغنية',
+              onTap: () {
+                Navigator.pop(context);
+                _editMetadata(context);
+              },
+            ),
             _MenuRow(
               icon: Icons.delete_outline_rounded,
               title: 'حذف من التطبيق',
@@ -147,6 +166,15 @@ class _SongOptionsContent extends StatelessWidget {
                 if (confirm == true) await provider.deleteSong(song);
               },
             ),
+            if (playlistId != null && playlistId != 'liked')
+              _MenuRow(
+                icon: Icons.remove_circle_outline,
+                title: 'إزالة من القائمة',
+                onTap: () async {
+                  Navigator.pop(context);
+                  await provider.removeSongFromPlaylist(playlistId!, song);
+                },
+              ),
           ],
         ),
       ),
@@ -200,11 +228,14 @@ class _SongOptionsContent extends StatelessWidget {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(controller: title, decoration: const InputDecoration(labelText: 'اسم الأغنية')),
+            TextField(controller: title,
+                decoration: const InputDecoration(labelText: 'اسم الأغنية')),
             const SizedBox(height: 10),
-            TextField(controller: artist, decoration: const InputDecoration(labelText: 'الفنان')),
+            TextField(controller: artist,
+                decoration: const InputDecoration(labelText: 'الفنان')),
             const SizedBox(height: 10),
-            TextField(controller: album, decoration: const InputDecoration(labelText: 'الألبوم')),
+            TextField(controller: album,
+                decoration: const InputDecoration(labelText: 'الألبوم')),
           ],
         ),
         actions: [
@@ -212,7 +243,8 @@ class _SongOptionsContent extends StatelessWidget {
               onPressed: () => Navigator.pop(context, false),
               child: const Text('إلغاء')),
           FilledButton(
-              onPressed: () => Navigator.pop(context, title.text.trim().isNotEmpty),
+              onPressed: () =>
+                  Navigator.pop(context, title.text.trim().isNotEmpty),
               child: const Text('حفظ')),
         ],
       ),
@@ -220,6 +252,9 @@ class _SongOptionsContent extends StatelessWidget {
     if (result == true) {
       await provider.updateSongMetadata(song, title.text, artist.text, album.text);
     }
+    title.dispose();
+    artist.dispose();
+    album.dispose();
   }
 
   String _duration(Duration duration) =>
