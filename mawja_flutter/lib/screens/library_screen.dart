@@ -1,0 +1,326 @@
+import 'package:flutter/material.dart';
+
+import '../app.dart';
+import '../models/playlist.dart';
+import '../models/song.dart';
+import '../providers/music_provider.dart';
+import '../widgets/playlist_artwork.dart';
+import '../widgets/song_options_sheet.dart';
+import '../widgets/song_tile.dart';
+import 'playlist_screen.dart';
+
+class LibraryScreen extends StatefulWidget {
+  const LibraryScreen({super.key});
+
+  @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  String _filter = 'قوائم التشغيل';
+  bool _searching = false;
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final music = MusicScope.of(context);
+    final query = _search.text.trim().toLowerCase();
+    final playlists = music.playlists
+        .where((p) =>
+            p.isSystemLiked || p.title.toLowerCase().contains(query))
+        .toList();
+    final songs = music.songs
+        .where((s) =>
+            s.title.toLowerCase().contains(query) ||
+            s.artist.toLowerCase().contains(query))
+        .toList();
+
+    return Stack(
+      children: [
+        Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 14, 14),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text('المكتبة',
+                        style: TextStyle(
+                            fontSize: 28, fontWeight: FontWeight.w900)),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(() {
+                      _searching = !_searching;
+                      _search.clear();
+                    }),
+                    icon: Icon(_searching
+                        ? Icons.close_rounded
+                        : Icons.search_rounded),
+                  ),
+                ],
+              ),
+            ),
+            if (_searching)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: TextField(
+                  controller: _search,
+                  onChanged: (_) => setState(() {}),
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    hintText: 'ابحث عن أغنية أو قائمة...',
+                    prefixIcon: Icon(Icons.search_rounded),
+                  ),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+              child: Row(
+                children: [
+                  _FilterPill(
+                    text: 'قوائم التشغيل',
+                    selected: _filter == 'قوائم التشغيل',
+                    onTap: () => setState(() => _filter = 'قوائم التشغيل'),
+                  ),
+                  const SizedBox(width: 8),
+                  _FilterPill(
+                    text: 'الأغاني',
+                    selected: _filter == 'الأغاني',
+                    onTap: () => setState(() => _filter = 'الأغاني'),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: _filter == 'قوائم التشغيل'
+                  ? _PlaylistList(
+                      playlists: playlists,
+                      provider: music,
+                      onTap: (playlist) => _openPlaylist(context, playlist),
+                    )
+                  : _SongsList(songs: songs, provider: music),
+            ),
+          ],
+        ),
+        if (_filter == 'قوائم التشغيل')
+          Positioned(
+            bottom: 16,
+            right: 18,
+            child: FilledButton.icon(
+              onPressed: () => _createPlaylist(context, music),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: Colors.black,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+              ),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('+ جديدة',
+                  style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _createPlaylist(
+      BuildContext context, MusicProvider music) async {
+    final controller = TextEditingController();
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: mawjaSurface2,
+        title: const Text('قائمة تشغيل جديدة'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 40,
+          decoration: const InputDecoration(hintText: 'اسم القائمة'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('إلغاء')),
+          FilledButton(
+              onPressed: () =>
+                  Navigator.pop(context, controller.text.trim().isNotEmpty),
+              child: const Text('إنشاء')),
+        ],
+      ),
+    );
+    if (result == true) await music.createPlaylist(controller.text);
+    controller.dispose();
+  }
+
+  void _openPlaylist(BuildContext context, MawjaPlaylist playlist) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => PlaylistScreen(playlist: playlist),
+    ));
+  }
+}
+
+class _PlaylistList extends StatelessWidget {
+  const _PlaylistList({
+    required this.playlists,
+    required this.provider,
+    required this.onTap,
+  });
+
+  final List<MawjaPlaylist> playlists;
+  final MusicProvider provider;
+  final ValueChanged<MawjaPlaylist> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (playlists.isEmpty) {
+      return const Center(
+        child: Text('ما عندك قوائم بعد.',
+            style: TextStyle(color: mawjaTextMuted)),
+      );
+    }
+    final liked = playlists.where((p) => p.isSystemLiked).toList();
+    final custom = playlists.where((p) => !p.isSystemLiked).toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 90),
+      children: [
+        for (final playlist in liked)
+          _PlaylistRow(
+            playlist: playlist,
+            provider: provider,
+            pinned: true,
+            onTap: () => onTap(playlist),
+          ),
+        if (custom.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(5, 22, 5, 8),
+            child: Text('قوائمك',
+                style: TextStyle(
+                    color: mawjaTextMuted,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12)),
+          ),
+        for (final playlist in custom)
+          _PlaylistRow(
+            playlist: playlist,
+            provider: provider,
+            onTap: () => onTap(playlist),
+          ),
+      ],
+    );
+  }
+}
+
+class _PlaylistRow extends StatelessWidget {
+  const _PlaylistRow({
+    required this.playlist,
+    required this.provider,
+    required this.onTap,
+    this.pinned = false,
+  });
+
+  final MawjaPlaylist playlist;
+  final MusicProvider provider;
+  final VoidCallback onTap;
+  final bool pinned;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+        onTap: onTap,
+        leading: PlaylistArtwork(
+          playlist: playlist,
+          provider: provider,
+          size: 56,
+          radius: 7,
+        ),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(playlist.title,
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            if (pinned) ...[
+              const SizedBox(width: 7),
+              const Icon(Icons.push_pin_rounded,
+                  size: 14, color: mawjaTextMuted),
+            ],
+          ],
+        ),
+        subtitle: Text(
+          playlist.isSystemLiked
+              ? 'قائمة مثبّتة • ${provider.likedCount} أغنية'
+              : '${provider.playlistTracks(playlist.id).length} أغنية',
+          style: const TextStyle(color: mawjaTextMuted, fontSize: 12),
+        ),
+        trailing:
+            const Icon(Icons.more_vert_rounded, color: mawjaTextMuted),
+      );
+}
+
+class _SongsList extends StatelessWidget {
+  const _SongsList({required this.songs, required this.provider});
+
+  final List<Song> songs;
+  final MusicProvider provider;
+
+  @override
+  Widget build(BuildContext context) {
+    if (songs.isEmpty) {
+      return const Center(
+        child: Text('ما فيه أغاني مطابقة.',
+            style: TextStyle(color: mawjaTextMuted)),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 90),
+      itemCount: songs.length,
+      itemBuilder: (context, index) {
+        final song = songs[index];
+        return SongTile(
+          song: song,
+          onTap: () => provider.playSong(song, sourceQueue: songs),
+          onLike: () => provider.toggleLiked(song),
+          onMenu: () => SongOptionsSheet.show(
+            context,
+            song: song,
+            provider: provider,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FilterPill extends StatelessWidget {
+  const _FilterPill(
+      {required this.text, required this.selected, required this.onTap});
+
+  final String text;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : mawjaSurface,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(text,
+              style: TextStyle(
+                  color: selected ? Colors.black : Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700)),
+        ),
+      );
+}
