@@ -27,6 +27,7 @@ class MusicProvider extends ChangeNotifier {
   final Map<String, List<Song>> _playlistTracks = {};
   List<Song> _queueSongs = [];
   StreamSubscription? _mediaSubscription;
+  StreamSubscription? _customEventSubscription;
   bool _isReady = false;
   Song? _currentSong;
   String? _activePlaylistId;
@@ -60,6 +61,17 @@ class MusicProvider extends ChangeNotifier {
         }
       }
       notifyListeners();
+    });
+
+    _customEventSubscription = audioHandler.customEvent.listen((event) {
+      if (event is Map && event['type'] == 'toggleLike') {
+        final mediaId = event['mediaId'] as String?;
+        if (mediaId == null) return;
+        final matches = _songs.where((song) => song.id == mediaId);
+        if (matches.isNotEmpty) {
+          toggleLiked(matches.first);
+        }
+      }
     });
     _isReady = true;
     notifyListeners();
@@ -333,12 +345,14 @@ class MusicProvider extends ChangeNotifier {
 
   Future<void> disposeProvider() async {
     await _mediaSubscription?.cancel();
+    await _customEventSubscription?.cancel();
     await audioHandler.player.dispose();
   }
 
   @override
   void dispose() {
     _mediaSubscription?.cancel();
+    _customEventSubscription?.cancel();
     super.dispose();
   }
 }
