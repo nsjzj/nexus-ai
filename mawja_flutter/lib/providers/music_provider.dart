@@ -235,6 +235,26 @@ class MusicProvider extends ChangeNotifier {
     await _refresh(playlistId: playlist.id);
   }
 
+  Future<void> updatePlaylistCover(
+      MawjaPlaylist playlist, String sourcePath) async {
+    if (playlist.isSystemLiked) return;
+    final newCover = await _storage.saveCover(
+      id: '${playlist.id}_${DateTime.now().microsecondsSinceEpoch}',
+      sourcePath: sourcePath,
+    );
+    try {
+      await _database.updatePlaylistCover(playlist.id, newCover);
+      await _refresh(playlistId: playlist.id);
+      final oldCover = playlist.coverPath;
+      if (oldCover != null && oldCover != newCover) {
+        await _storage.deletePath(oldCover);
+      }
+    } catch (_) {
+      await _storage.deletePath(newCover);
+      rethrow;
+    }
+  }
+
   Future<void> reorderPlaylist(String playlistId, int oldIndex, int newIndex) async {
     final tracks = List<Song>.from(_playlistTracks[playlistId] ?? []);
     if (oldIndex < newIndex) newIndex -= 1;
