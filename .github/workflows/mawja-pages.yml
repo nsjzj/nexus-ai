@@ -21,10 +21,22 @@ jobs:
         uses: actions/checkout@v4
       - name: Configure Pages
         uses: actions/configure-pages@v5
-      - name: Prepare site
+      - name: Build static PWA files
         run: |
-          mkdir -p _site
-          cp -R personal-music-player/. _site/
+          python - <<'PY'
+          import base64, gzip, json
+          from pathlib import Path
+          import shutil
+          source = Path("personal-music-player")
+          output = Path("_site")
+          output.mkdir(exist_ok=True)
+          bundle = json.loads(gzip.decompress(base64.b64decode((source / "bundle.gz.b64").read_text().strip())))
+          for name in ("index.html", "styles.css", "app.js"):
+              (output / name).write_text(bundle[name], encoding="utf-8")
+          for name in ("manifest.json", "sw.js"):
+              shutil.copy2(source / name, output / name)
+          shutil.copytree(source / "assets", output / "assets", dirs_exist_ok=True)
+          PY
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
