@@ -91,13 +91,25 @@ class _FullPlayerScreenState extends State<FullPlayerScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 24),
                         child: AspectRatio(
                           aspectRatio: 1,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.file(
-                              File(song.coverPath),
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => const MawjaArtwork(
-                                isLiked: true,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(12),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: tone.withOpacity(.72),
+                                  blurRadius: 48,
+                                  spreadRadius: 5,
+                                ),
+                              ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.file(
+                                File(song.coverPath),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const MawjaArtwork(
+                                  isLiked: true,
+                                ),
                               ),
                             ),
                           ),
