@@ -165,18 +165,59 @@ class PlaylistScreen extends StatelessWidget {
 
   Future<void> _playlistMenu(
       BuildContext context, MusicProvider music) async {
-    final confirm = await showModalBottomSheet<bool>(
+    final action = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: mawjaSurface,
       builder: (context) => SafeArea(
-        child: ListTile(
-          leading: const Icon(Icons.delete_outline, color: Color(0xFFFF718F)),
-          title: const Text('حذف قائمة التشغيل'),
-          onTap: () => Navigator.pop(context, true),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.drive_file_rename_outline_rounded),
+              title: const Text('إعادة تسمية القائمة'),
+              onTap: () => Navigator.pop(context, 'rename'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline,
+                  color: Color(0xFFFF718F)),
+              title: const Text('حذف قائمة التشغيل',
+                  style: TextStyle(color: Color(0xFFFF718F))),
+              onTap: () => Navigator.pop(context, 'delete'),
+            ),
+          ],
         ),
       ),
     );
-    if (confirm == true) {
+    if (action == 'rename') {
+      final controller = TextEditingController(text: playlist.title);
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: mawjaSurface2,
+          title: const Text('إعادة تسمية القائمة'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLength: 40,
+            decoration: const InputDecoration(labelText: 'اسم القائمة'),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('إلغاء')),
+            FilledButton(
+                onPressed: () =>
+                    Navigator.pop(context, controller.text.trim().isNotEmpty),
+                child: const Text('حفظ')),
+          ],
+        ),
+      );
+      if (saved == true) {
+        await music.renamePlaylist(playlist, controller.text);
+        if (context.mounted) Navigator.pop(context);
+      }
+      controller.dispose();
+    } else if (action == 'delete') {
       await music.deletePlaylist(playlist);
       if (context.mounted) Navigator.pop(context);
     }
