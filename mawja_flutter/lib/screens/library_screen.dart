@@ -8,6 +8,8 @@ import '../widgets/artwork.dart';
 import '../widgets/playlist_artwork.dart';
 import '../widgets/song_options_sheet.dart';
 import '../widgets/song_tile.dart';
+import 'add_song_screen.dart';
+import 'history_screen.dart';
 import 'library_collection_screen.dart';
 import 'playlist_screen.dart';
 
@@ -56,6 +58,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     child: Text('المكتبة',
                         style: TextStyle(
                             fontSize: 28, fontWeight: FontWeight.w900)),
+                  ),
+                  IconButton(
+                    tooltip: 'سجل الاستماع',
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const HistoryScreen(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.history_rounded),
                   ),
                   IconButton(
                     tooltip: 'بحث في المكتبة',
@@ -130,23 +141,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
           ],
         ),
-        if (_filter == 'قوائم التشغيل')
-          Positioned(
-            bottom: 16,
-            right: 18,
-            child: FilledButton.icon(
-              onPressed: () => _createPlaylist(context, music),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: Colors.black,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-              ),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('جديدة',
-                  style: TextStyle(fontWeight: FontWeight.w800)),
+        Positioned(
+          bottom: 16,
+          left: 18,
+          child: FilledButton.icon(
+            onPressed: () => _showAddOptions(context, music),
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: Colors.black,
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 18, vertical: 13),
             ),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('جديدة / رفع',
+                style: TextStyle(fontWeight: FontWeight.w800)),
           ),
+        ),
       ],
     );
   }
@@ -159,6 +169,59 @@ class _LibraryScreenState extends State<LibraryScreen> {
       result.putIfAbsent(key.isEmpty ? 'غير معروف' : key, () => []).add(song);
     }
     return result;
+  }
+
+  Future<void> _showAddOptions(
+      BuildContext context, MusicProvider music) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: mawjaSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 18, 20, 8),
+              child: Text(
+                'إضافة إلى مكتبتك',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.audio_file_rounded),
+              title: const Text('رفع أغاني من الهاتف'),
+              subtitle: const Text('اختر أغنية واحدة أو عدة ملفات'),
+              onTap: () => Navigator.pop(sheetContext, 'upload'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.playlist_add_rounded),
+              title: const Text('إنشاء قائمة تشغيل'),
+              onTap: () => Navigator.pop(sheetContext, 'playlist'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    if (action == 'playlist') {
+      await _createPlaylist(context, music);
+    } else if (action == 'upload') {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (pageContext) => AddSongScreen(
+            onSaved: () {
+              if (pageContext.mounted) {
+                Navigator.of(pageContext).pop();
+              }
+            },
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _createPlaylist(
