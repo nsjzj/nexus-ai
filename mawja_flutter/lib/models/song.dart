@@ -51,6 +51,7 @@ class Song {
     String? title,
     String? artist,
     String? album,
+    String? coverPath,
     bool? isLiked,
   }) =>
       Song(
@@ -59,7 +60,7 @@ class Song {
         artist: artist ?? this.artist,
         album: album ?? this.album,
         filePath: filePath,
-        coverPath: coverPath,
+        coverPath: coverPath ?? this.coverPath,
         durationMs: durationMs,
         createdAt: createdAt,
         isLiked: isLiked ?? this.isLiked,
