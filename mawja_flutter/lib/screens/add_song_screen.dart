@@ -91,8 +91,8 @@ class _AddSongScreenState extends State<AddSongScreen> {
     try {
       final music = MusicScope.of(context);
       for (final file in _audioFiles) {
-        Uint8List? bytes = file.bytes;
-        if (bytes == null && file.path == null) {
+        Uint8List? bytes;
+        if (file.path == null) {
           try {
             bytes = await file.readAsBytes();
           } catch (_) {
