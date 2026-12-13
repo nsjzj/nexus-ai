@@ -31,9 +31,13 @@ class _AddSongScreenState extends State<AddSongScreen> {
   }
 
   Future<void> _pickAudio() async {
-    final files = await FilePicker.pickFiles(type: FileType.audio);
-    if (files.isEmpty) return;
-    final supported = files.where((file) {
+    final files = await FilePicker.pickFiles(
+      type: FileType.audio,
+      allowMultiple: true,
+      withData: true,
+    );
+    if (files == null || files.files.isEmpty) return;
+    final supported = files.files.where((file) {
       final ext = (file.extension ?? '').toLowerCase();
       return const {
         'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'wma'
@@ -43,8 +47,13 @@ class _AddSongScreenState extends State<AddSongScreen> {
       _message('اختر ملفات صوتية بصيغة MP3 أو M4A أو FLAC أو WAV أو OGG.');
       return;
     }
-    setState(() => _audioFiles = supported);
-    if (supported.length != files.length) {
+    final merged = <String, PlatformFile>{};
+    for (final file in [..._audioFiles, ...supported]) {
+      final key = file.path ?? '${file.name}:${file.size}';
+      merged[key] = file;
+    }
+    setState(() => _audioFiles = merged.values.toList());
+    if (supported.length != files.files.length) {
       _message('تم تجاهل الملفات ذات الصيغ غير المدعومة.');
     }
   }
