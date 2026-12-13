@@ -201,11 +201,17 @@ class MusicProvider extends ChangeNotifier {
   }
 
   Future<void> updateSongMetadata(
-      Song song, String title, String artist, String album) async {
+    Song song,
+    String title,
+    String artist,
+    String album,
+    String lyrics,
+  ) async {
     final updated = song.copyWith(
       title: title.trim(),
       artist: artist.trim().isEmpty ? 'فنان غير معروف' : artist.trim(),
       album: album.trim(),
+      lyrics: lyrics,
     );
     await _saveSongUpdate(updated);
   }
