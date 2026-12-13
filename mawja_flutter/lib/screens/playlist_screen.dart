@@ -132,6 +132,10 @@ class PlaylistScreen extends StatelessWidget {
 
   Future<void> _playlistMenu(
       BuildContext context, MusicProvider music) async {
+    final currentPlaylist = music.playlists.firstWhere(
+      (item) => item.id == playlist.id,
+      orElse: () => playlist,
+    );
     final action = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: mawjaSurface,
@@ -167,7 +171,7 @@ class PlaylistScreen extends StatelessWidget {
       );
       if (image != null) {
         try {
-          await music.updatePlaylistCover(playlist, image.path);
+          await music.updatePlaylistCover(currentPlaylist, image.path);
         } catch (error) {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -177,7 +181,7 @@ class PlaylistScreen extends StatelessWidget {
         }
       }
     } else if (action == 'rename') {
-      final controller = TextEditingController(text: playlist.title);
+      final controller = TextEditingController(text: currentPlaylist.title);
       final saved = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -201,12 +205,12 @@ class PlaylistScreen extends StatelessWidget {
         ),
       );
       if (saved == true) {
-        await music.renamePlaylist(playlist, controller.text);
+        await music.renamePlaylist(currentPlaylist, controller.text);
         if (context.mounted) Navigator.pop(context);
       }
       controller.dispose();
     } else if (action == 'delete') {
-      await music.deletePlaylist(playlist);
+      await music.deletePlaylist(currentPlaylist);
       if (context.mounted) Navigator.pop(context);
     }
   }
