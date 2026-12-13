@@ -23,8 +23,15 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final music = MusicScope.of(context);
     final songs = music.songs;
+    final likedSongs = songs.where((song) => song.isLiked).toList();
     final custom = music.playlists.where((p) => !p.isSystemLiked).toList();
     final recent = songs.take(10).toList();
+    final showPlaylists = _filter == 'الكل' || _filter == 'قوائم التشغيل';
+    final visibleSongs = switch (_filter) {
+      'المفضلة' => likedSongs,
+      'قوائم التشغيل' => const <Song>[],
+      _ => songs,
+    };
 
     return CustomScrollView(
       slivers: [
@@ -37,11 +44,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('موجة', style: TextStyle(
-                          fontSize: 29, fontWeight: FontWeight.w900)),
+                      Text('موجة',
+                          style: TextStyle(
+                              fontSize: 29, fontWeight: FontWeight.w900)),
                       SizedBox(height: 4),
                       Text('موسيقاك، على مزاجك',
-                          style: TextStyle(color: mawjaTextMuted, fontSize: 13)),
+                          style: TextStyle(
+                              color: mawjaTextMuted, fontSize: 13)),
                     ],
                   ),
                 ),
@@ -52,42 +61,46 @@ class _HomeScreenState extends State<HomeScreen> {
                     color: mawjaSurface,
                     borderRadius: BorderRadius.circular(15),
                   ),
-                  child: const Icon(Icons.graphic_eq_rounded, color: mawjaAccent),
+                  child: const Icon(Icons.graphic_eq_rounded,
+                      color: mawjaAccent),
                 ),
               ],
             ),
           ),
         ),
-        SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-          sliver: SliverToBoxAdapter(
-            child: Row(
-              children: ['الكل', 'الأغاني', 'القوائم'].map((item) {
-                final selected = _filter == item;
-                return Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 8),
-                  child: ChoiceChip(
-                    label: Text(item),
-                    selected: selected,
-                    onSelected: (_) => setState(() => _filter = item),
-                    backgroundColor: mawjaSurface,
-                    selectedColor: Colors.white,
-                    labelStyle: TextStyle(
-                      color: selected ? Colors.black : Colors.white,
-                      fontWeight: FontWeight.w600,
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 46,
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final item in ['الكل', 'الموسيقى', 'قوائم التشغيل', 'المفضلة'])
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: ChoiceChip(
+                      label: Text(item),
+                      selected: _filter == item,
+                      onSelected: (_) => setState(() => _filter = item),
+                      backgroundColor: mawjaSurface,
+                      selectedColor: const Color(0xFF1ED760),
+                      labelStyle: TextStyle(
+                        color: _filter == item ? Colors.black : Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      side: BorderSide.none,
+                      showCheckmark: false,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 5),
                     ),
-                    side: BorderSide.none,
-                    showCheckmark: false,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   ),
-                );
-              }).toList(),
+              ],
             ),
           ),
         ),
-        if (_filter != 'الأغاني')
+        if (showPlaylists) ...[
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
             sliver: SliverToBoxAdapter(
               child: GridView.builder(
                 shrinkWrap: true,
@@ -95,7 +108,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 itemCount: 1 + custom.take(5).length,
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 2,
-                  mainAxisExtent: 58,
+                  mainAxisExtent: 62,
                   crossAxisSpacing: 9,
                   mainAxisSpacing: 9,
                 ),
@@ -105,13 +118,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       (p) => p.isSystemLiked,
                       orElse: () => const MawjaPlaylist(
                         id: 'liked',
-                        title: 'أعجبتني',
+                        title: 'أغاني عجبتني',
                         isSystemLiked: true,
                         createdAt: 0,
                       ),
                     );
                     return _QuickPlaylistCard(
-                      title: 'أعجبتني',
+                      title: 'أغاني عجبتني',
                       count: '${music.likedCount} أغنية',
                       art: const MawjaArtwork(isLiked: true, radius: 7),
                       onTap: () => _openPlaylist(context, liked),
@@ -124,7 +137,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     art: PlaylistArtwork(
                       playlist: playlist,
                       provider: music,
-                      size: 44,
+                      size: 48,
                       radius: 7,
                     ),
                     onTap: () => _openPlaylist(context, playlist),
@@ -133,9 +146,10 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-        if (_filter != 'القوائم') ...[
+        ],
+        if (_filter == 'الكل' || _filter == 'الموسيقى') ...[
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 9, 20, 12),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
             sliver: SliverToBoxAdapter(
               child: _SectionHeader(
                 title: 'أضيف مؤخراً',
@@ -144,7 +158,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           if (recent.isEmpty)
-            const SliverToBoxAdapter(child: SizedBox(height: 10))
+            const SliverToBoxAdapter(child: SizedBox(height: 8))
           else
             SliverToBoxAdapter(
               child: SizedBox(
@@ -164,23 +178,119 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
+        ],
+        if (_filter == 'الكل' && custom.isNotEmpty) ...[
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 10),
+            sliver: SliverToBoxAdapter(
+              child: _SectionHeader(
+                  title: 'قوائمك', subtitle: '${custom.length} قائمة تشغيل'),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 116,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                scrollDirection: Axis.horizontal,
+                itemCount: custom.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (context, index) {
+                  final playlist = custom[index];
+                  return SizedBox(
+                    width: 94,
+                    child: InkWell(
+                      onTap: () => _openPlaylist(context, playlist),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          PlaylistArtwork(
+                            playlist: playlist,
+                            provider: music,
+                            size: 88,
+                            radius: 10,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(playlist.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 11, fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+        if (_filter == 'قوائم التشغيل') ...[
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+            sliver: SliverToBoxAdapter(
+              child: _SectionHeader(
+                title: 'قوائم التشغيل',
+                subtitle: '${custom.length} قائمة',
+              ),
+            ),
+          ),
+          if (custom.isEmpty)
+            const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('أنشئ أول قائمة تشغيل من المكتبة.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: mawjaTextMuted)),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+              sliver: SliverList.builder(
+                itemCount: custom.length,
+                itemBuilder: (context, index) {
+                  final playlist = custom[index];
+                  return ListTile(
+                    onTap: () => _openPlaylist(context, playlist),
+                    leading: PlaylistArtwork(
+                      playlist: playlist,
+                      provider: music,
+                      size: 54,
+                    ),
+                    title: Text(playlist.title),
+                    subtitle: Text(
+                      '${music.playlistTracks(playlist.id).length} أغنية',
+                      style: const TextStyle(color: mawjaTextMuted),
+                    ),
+                    trailing: const Icon(Icons.chevron_left_rounded,
+                        color: mawjaTextMuted),
+                  );
+                },
+              ),
+            ),
+        ],
+        if (_filter != 'قوائم التشغيل') ...[
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 22, 20, 8),
             sliver: SliverToBoxAdapter(
               child: _SectionHeader(
-                title: 'كل الأغاني',
-                subtitle: '${songs.length} أغنية في مكتبتك',
+                title: _filter == 'المفضلة' ? 'الأغاني المفضلة' : 'كل الأغاني',
+                subtitle: '${visibleSongs.length} أغنية في مكتبتك',
               ),
             ),
           ),
-          if (songs.isEmpty)
-            const SliverToBoxAdapter(
+          if (visibleSongs.isEmpty)
+            SliverToBoxAdapter(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(20, 28, 20, 80),
+                padding: const EdgeInsets.fromLTRB(20, 28, 20, 100),
                 child: Text(
-                  'مكتبتك هادئة حالياً.\nأضف أول أغنية وابدأ رحلتك مع موجة.',
+                  _filter == 'المفضلة'
+                      ? 'الأغاني التي تضيف لها إعجابك ستظهر هنا.'
+                      : 'مكتبتك هادئة حالياً.\nأضف أول أغنية وابدأ رحلتك مع موجة.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: mawjaTextMuted, height: 1.8),
+                  style: const TextStyle(
+                      color: mawjaTextMuted, height: 1.8),
                 ),
               ),
             )
@@ -188,12 +298,13 @@ class _HomeScreenState extends State<HomeScreen> {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
               sliver: SliverList.builder(
-                itemCount: songs.take(8).length,
+                itemCount: visibleSongs.length,
                 itemBuilder: (context, index) {
-                  final song = songs[index];
+                  final song = visibleSongs[index];
                   return SongTile(
                     song: song,
-                    onTap: () => music.playSong(song, sourceQueue: songs),
+                    onTap: () =>
+                        music.playSong(song, sourceQueue: visibleSongs),
                     onLike: () => music.toggleLiked(song),
                     onMenu: () => SongOptionsSheet.show(
                       context,
@@ -204,39 +315,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
             ),
-        ],
-        if (_filter == 'القوائم') ...[
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
-            sliver: SliverToBoxAdapter(
-              child: _SectionHeader(
-                  title: 'قوائم التشغيل', subtitle: '${custom.length} قائمة'),
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
-            sliver: SliverList.builder(
-              itemCount: custom.length,
-              itemBuilder: (context, index) {
-                final playlist = custom[index];
-                return ListTile(
-                  onTap: () => _openPlaylist(context, playlist),
-                  leading: PlaylistArtwork(
-                    playlist: playlist,
-                    provider: music,
-                    size: 54,
-                  ),
-                  title: Text(playlist.title),
-                  subtitle: Text(
-                    '${music.playlistTracks(playlist.id).length} أغنية',
-                    style: const TextStyle(color: mawjaTextMuted),
-                  ),
-                  trailing: const Icon(Icons.chevron_left_rounded,
-                      color: mawjaTextMuted),
-                );
-              },
-            ),
-          ),
         ],
       ],
     );
@@ -271,10 +349,10 @@ class _QuickPlaylistCard extends StatelessWidget {
             color: mawjaSurface2,
             borderRadius: BorderRadius.circular(9),
           ),
-          padding: const EdgeInsets.all(6),
+          padding: const EdgeInsets.all(7),
           child: Row(
             children: [
-              SizedBox(width: 44, height: 44, child: art),
+              SizedBox(width: 48, height: 48, child: art),
               const SizedBox(width: 9),
               Expanded(
                 child: Column(
