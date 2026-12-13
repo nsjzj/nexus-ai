@@ -33,7 +33,6 @@ class _AddSongScreenState extends State<AddSongScreen> {
   Future<void> _pickAudio() async {
     final files = await FilePicker.pickFiles(
       type: FileType.audio,
-      allowMultiple: true,
     );
     if (files.isEmpty) return;
     final supported = files.where((file) {
