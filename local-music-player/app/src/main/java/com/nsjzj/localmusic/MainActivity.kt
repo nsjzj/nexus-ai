@@ -8,9 +8,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -23,10 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -74,6 +79,9 @@ private fun LocalMusicApp() {
     var isPlaying by remember { mutableStateOf(false) }
     var currentPosition by remember { mutableFloatStateOf(0f) }
     var duration by remember { mutableFloatStateOf(0f) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    val repeatModeState = remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    val repeatMode by remember { derivedStateOf { repeatModeState.intValue } }
     var activeTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(false) }
@@ -96,7 +104,8 @@ private fun LocalMusicApp() {
             editorAudioLabel = queryDisplayName(context, uri) ?: "تم اختيار ملف صوتي"
         }
     }
-    val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    // Android Photo Picker opens the device gallery/photo chooser rather than the file browser.
+    val artworkPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             persistUri(uri)
             editorArtworkUri = uri.toString()
@@ -120,6 +129,12 @@ private fun LocalMusicApp() {
                 currentIndex = controller?.currentMediaItemIndex ?: -1
             }
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                shuffleEnabled = shuffleModeEnabled
+            }
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                repeatModeState.intValue = repeatMode
+            }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 duration = (controller?.duration ?: 0L).coerceAtLeast(0L).toFloat()
             }
@@ -141,6 +156,10 @@ private fun LocalMusicApp() {
     }
 
     val currentTrack = tracks.getOrNull(currentIndex)
+    fun updateTrack(updated: LocalTrack) {
+        tracks = tracks.map { if (it.id == updated.id) updated else it }
+        TrackStorage.save(context, tracks)
+    }
     val visibleTracks = remember(tracks, activeTab, searchQuery) {
         if (activeTab == 1 && searchQuery.isNotBlank()) tracks.filter {
             it.title.contains(searchQuery, true) || it.artist.contains(searchQuery, true)
@@ -288,7 +307,9 @@ private fun LocalMusicApp() {
         artworkUri = editorArtworkUri,
         audioLabel = editorAudioLabel,
         onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
-        onPickArtwork = { artworkPicker.launch(arrayOf("image/*")) },
+        onPickArtwork = {
+            artworkPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
         onDismiss = { showEditor = false },
         onSave = { updated ->
             tracks = if (editingTrack == null) tracks + updated else tracks.map { if (it.id == updated.id) updated else it }
@@ -299,14 +320,41 @@ private fun LocalMusicApp() {
 
     if (showPlayer && currentTrack != null) NowPlayingDialog(
         track = currentTrack,
+        tracks = tracks,
+        currentIndex = currentIndex,
         playing = isPlaying,
         positionMs = currentPosition,
         durationMs = duration,
+        shuffleEnabled = shuffleEnabled,
+        repeatMode = repeatMode,
         onDismiss = { showPlayer = false },
         onToggle = { if (isPlaying) controller?.pause() else controller?.play() },
         onPrevious = { controller?.seekToPreviousMediaItem() },
         onNext = { controller?.seekToNextMediaItem() },
-        onSeek = { controller?.seekTo(it.toLong()) }
+        onSeek = { controller?.seekTo(it.toLong()) },
+        onToggleShuffle = {
+            controller?.let { player ->
+                player.shuffleModeEnabled = !player.shuffleModeEnabled
+                shuffleEnabled = player.shuffleModeEnabled
+            }
+        },
+        onToggleRepeat = {
+            controller?.let { player ->
+                val nextMode = when (player.repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+                player.repeatMode = nextMode
+                repeatModeState.intValue = nextMode
+            }
+        },
+        onToggleLike = { updateTrack(currentTrack.copy(liked = !currentTrack.liked, disliked = false)) },
+        onToggleDislike = { updateTrack(currentTrack.copy(disliked = !currentTrack.disliked, liked = false)) },
+        onToggleSave = { updateTrack(currentTrack.copy(saved = !currentTrack.saved)) },
+        onShare = { shareTrack(context, currentTrack) },
+        onEdit = { showPlayer = false; editSong(currentTrack) },
+        onPlayTrack = { playTrack(it) }
     )
 }
 
@@ -407,6 +455,7 @@ private fun SongEditorDialog(
 ) {
     var title by remember(initialTrack?.id) { mutableStateOf(initialTrack?.title.orEmpty()) }
     var artist by remember(initialTrack?.id) { mutableStateOf(initialTrack?.artist.orEmpty()) }
+    var lyrics by remember(initialTrack?.id) { mutableStateOf(initialTrack?.lyrics.orEmpty()) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = Color(0xFF202020)) {
@@ -422,6 +471,15 @@ private fun SongEditorDialog(
                 }
                 OutlinedTextField(value = title, onValueChange = { title = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("اسم الأغنية") }, shape = RoundedCornerShape(14.dp))
                 OutlinedTextField(value = artist, onValueChange = { artist = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("اسم الفنان") }, shape = RoundedCornerShape(14.dp))
+                OutlinedTextField(
+                    value = lyrics,
+                    onValueChange = { lyrics = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 5,
+                    label = { Text("كلمات الأغنية (اختياري)") },
+                    shape = RoundedCornerShape(14.dp)
+                )
                 Surface(
                     color = Color(0xFF303030),
                     shape = RoundedCornerShape(13.dp),
@@ -448,7 +506,8 @@ private fun SongEditorDialog(
                                 title = title.trim().ifBlank { "بدون عنوان" },
                                 artist = artist.trim().ifBlank { "فنان غير معروف" },
                                 audioUri = audio,
-                                artworkUri = artworkUri
+                                artworkUri = artworkUri,
+                                lyrics = lyrics.trim()
                             ))
                         }
                     ) { Text("حفظ") }
@@ -461,67 +520,338 @@ private fun SongEditorDialog(
 @Composable
 private fun NowPlayingDialog(
     track: LocalTrack,
+    tracks: List<LocalTrack>,
+    currentIndex: Int,
     playing: Boolean,
     positionMs: Float,
     durationMs: Float,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
     onDismiss: () -> Unit,
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onSeek: (Float) -> Unit
+    onSeek: (Float) -> Unit,
+    onToggleShuffle: () -> Unit,
+    onToggleRepeat: () -> Unit,
+    onToggleLike: () -> Unit,
+    onToggleDislike: () -> Unit,
+    onToggleSave: () -> Unit,
+    onShare: () -> Unit,
+    onEdit: () -> Unit,
+    onPlayTrack: (Int) -> Unit
 ) {
     var seekValue by remember { mutableFloatStateOf(positionMs) }
     var seeking by remember { mutableStateOf(false) }
+    var selectedSection by remember { mutableIntStateOf(0) }
+    var moreExpanded by remember { mutableStateOf(false) }
     val maxDuration = durationMs.coerceAtLeast(1f)
     val shownPosition = if (seeking) seekValue else positionMs.coerceIn(0f, maxDuration)
+    val relatedTracks = tracks.filter { it.id != track.id }
+        .sortedByDescending { it.artist.equals(track.artist, ignoreCase = true) }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(Modifier.fillMaxSize(), color = AppBackground) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Filled.ArrowBack, contentDescription = "رجوع", tint = Color.White) }
-                    Spacer(Modifier.weight(1f))
-                    Text("يتم التشغيل الآن", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.weight(1f))
-                    Spacer(Modifier.size(48.dp))
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF3B1A32), Color(0xFF241321), Color(0xFF120C13))
+                        )
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Player header: audio is selected; local files do not provide a video stream.
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { moreExpanded = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "المزيد", tint = Color.White)
+                    }
+                    DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
+                        DropdownMenuItem(
+                            text = { Text("تعديل معلومات الأغنية") },
+                            onClick = { moreExpanded = false; onEdit() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("مشاركة الأغنية") },
+                            onClick = { moreExpanded = false; onShare() }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(30.dp))
+                            .background(Color(0x3320102A))
+                            .padding(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "فيديو",
+                            color = Color(0xFF9A8798),
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                        )
+                        Text(
+                            "أغنية",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(Color(0x553D2940))
+                                .padding(horizontal = 15.dp, vertical = 7.dp)
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "إغلاق المشغل", tint = Color.White, modifier = Modifier.size(30.dp))
+                    }
                 }
-                Spacer(Modifier.weight(0.45f))
-                TrackArtwork(track.artworkUri, Modifier.fillMaxWidth().aspectRatio(1f))
-                Spacer(Modifier.weight(0.45f))
-                Column(Modifier.fillMaxWidth()) {
-                    Text(track.title, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(track.artist, color = MutedText, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
+
+                Spacer(Modifier.height(24.dp))
+                TrackArtwork(
+                    track.artworkUri,
+                    Modifier
+                        .fillMaxWidth(0.92f)
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(18.dp))
+                )
+                Spacer(Modifier.height(27.dp))
+
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                    Text(
+                        track.title,
+                        color = Color.White,
+                        fontSize = 25.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End
+                    )
+                    Text(
+                        track.artist,
+                        color = Color(0xFFC3B2C1),
+                        fontSize = 16.sp,
+                        modifier = Modifier.padding(top = 4.dp),
+                        textAlign = TextAlign.End
+                    )
                 }
-                Spacer(Modifier.height(22.dp))
+
+                Spacer(Modifier.height(15.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PlayerAction(
+                        icon = Icons.Filled.Share,
+                        label = "مشاركة",
+                        tint = Color.White,
+                        onClick = onShare
+                    )
+                    PlayerAction(
+                        icon = if (track.saved) Icons.Filled.Bookmark else Icons.Filled.PlaylistAdd,
+                        label = if (track.saved) "محفوظة" else "حفظ",
+                        tint = if (track.saved) Color(0xFFFFD6EA) else Color.White,
+                        onClick = onToggleSave
+                    )
+                    PlayerAction(
+                        icon = Icons.Filled.ThumbDown,
+                        label = "ليس إعجابي",
+                        tint = if (track.disliked) Color(0xFFFFB5C5) else Color.White,
+                        onClick = onToggleDislike
+                    )
+                    PlayerAction(
+                        icon = Icons.Filled.ThumbUp,
+                        label = "إعجاب",
+                        tint = if (track.liked) Color(0xFFFFD6EA) else Color.White,
+                        onClick = onToggleLike
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
                 Slider(
                     value = shownPosition,
                     onValueChange = { seeking = true; seekValue = it },
                     onValueChangeFinished = { onSeek(seekValue); seeking = false },
-                    valueRange = 0f..maxDuration
+                    valueRange = 0f..maxDuration,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatTime(shownPosition.toLong()), color = MutedText, fontSize = 11.sp)
-                    Text(formatTime(durationMs.toLong()), color = MutedText, fontSize = 11.sp)
+                    Text(formatTime(shownPosition.toLong()), color = Color(0xFFC2B5C0), fontSize = 12.sp)
+                    Text(formatTime(durationMs.toLong()), color = Color(0xFFC2B5C0), fontSize = 12.sp)
                 }
-                Row(Modifier.fillMaxWidth().padding(vertical = 15.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onPrevious, modifier = Modifier.size(55.dp)) {
-                        Icon(Icons.Filled.SkipPrevious, contentDescription = "السابق", tint = Color.White, modifier = Modifier.size(34.dp))
+
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onToggleShuffle) {
+                        Icon(
+                            Icons.Filled.Shuffle,
+                            contentDescription = "تشغيل عشوائي",
+                            tint = if (shuffleEnabled) Color(0xFFFFD6EA) else Color.White,
+                            modifier = Modifier.size(25.dp)
+                        )
+                    }
+                    IconButton(onClick = onPrevious) {
+                        Icon(Icons.Filled.SkipPrevious, contentDescription = "السابق", tint = Color.White, modifier = Modifier.size(31.dp))
                     }
                     Surface(
-                        onClick = onToggle, shape = CircleShape, color = Color.White, contentColor = Color.Black,
-                        modifier = Modifier.size(70.dp)
+                        onClick = onToggle,
+                        shape = CircleShape,
+                        color = Color.White,
+                        contentColor = Color.Black,
+                        modifier = Modifier.size(72.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = "تشغيل أو إيقاف", modifier = Modifier.size(38.dp))
+                            Icon(
+                                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (playing) "إيقاف مؤقت" else "تشغيل",
+                                modifier = Modifier.size(40.dp)
+                            )
                         }
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.size(55.dp)) {
-                        Icon(Icons.Filled.SkipNext, contentDescription = "التالي", tint = Color.White, modifier = Modifier.size(34.dp))
+                    IconButton(onClick = onNext) {
+                        Icon(Icons.Filled.SkipNext, contentDescription = "التالي", tint = Color.White, modifier = Modifier.size(31.dp))
+                    }
+                    IconButton(onClick = onToggleRepeat) {
+                        Icon(
+                            if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                            contentDescription = "التكرار",
+                            tint = if (repeatMode == Player.REPEAT_MODE_OFF) Color.White else Color(0xFFFFD6EA),
+                            modifier = Modifier.size(25.dp)
+                        )
                     }
                 }
-                Spacer(Modifier.height(18.dp))
+
+                Spacer(Modifier.height(28.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PlayerSectionTab("التالي", selectedSection == 0) { selectedSection = 0 }
+                    PlayerSectionTab("كلمات الأغنية", selectedSection == 1) { selectedSection = 1 }
+                    PlayerSectionTab("محتوى مشابه", selectedSection == 2) { selectedSection = 2 }
+                }
+                Spacer(Modifier.height(12.dp))
+
+                when (selectedSection) {
+                    0 -> {
+                        val upcoming = tracks.drop((currentIndex + 1).coerceAtLeast(0))
+                        if (upcoming.isEmpty()) {
+                            Text("ما فيه أغاني أخرى في قائمة التشغيل", color = Color(0xFFC2B5C0), modifier = Modifier.padding(vertical = 18.dp))
+                        } else {
+                            upcoming.take(8).forEach { nextTrack ->
+                                PlayerTrackItem(nextTrack) {
+                                    val nextIndex = tracks.indexOfFirst { it.id == nextTrack.id }
+                                    if (nextIndex >= 0) onPlayTrack(nextIndex)
+                                }
+                            }
+                        }
+                    }
+                    1 -> {
+                        if (track.lyrics.isBlank()) {
+                            Text(
+                                "ما أُضيفت كلمات لهذه الأغنية بعد.
+تقدر تضيفها من «تعديل معلومات الأغنية».",
+                                color = Color(0xFFC2B5C0),
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp)
+                            )
+                        } else {
+                            Text(
+                                track.lyrics,
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                lineHeight = 27.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)
+                            )
+                        }
+                    }
+                    else -> {
+                        if (relatedTracks.isEmpty()) {
+                            Text("أضف أغاني أخرى حتى يظهر المحتوى المشابه هنا.", color = Color(0xFFC2B5C0), modifier = Modifier.padding(vertical = 18.dp))
+                        } else {
+                            relatedTracks.take(8).forEach { related ->
+                                PlayerTrackItem(related) {
+                                    val nextIndex = tracks.indexOfFirst { it.id == related.id }
+                                    if (nextIndex >= 0) onPlayTrack(nextIndex)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(26.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun PlayerAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        IconButton(onClick = onClick) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(23.dp))
+        }
+        Text(label, color = Color(0xFFD0C2CE), fontSize = 10.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun PlayerSectionTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (selected) Color.White else Color(0xFFB5A6B3),
+        fontSize = 13.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        modifier = Modifier.clickable(onClick = onClick).padding(vertical = 10.dp)
+    )
+}
+
+@Composable
+private fun PlayerTrackItem(track: LocalTrack, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TrackArtwork(track.artworkUri, Modifier.size(46.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(track.title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.artist, color = Color(0xFFC0B1BE), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Filled.PlayArrow, contentDescription = "تشغيل", tint = Color.White)
+    }
+}
+
+
+private fun shareTrack(context: android.content.Context, track: LocalTrack) {
+    val uri = android.net.Uri.parse(track.audioUri)
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = context.contentResolver.getType(uri) ?: "audio/*"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, track.title)
+        putExtra(Intent.EXTRA_TEXT, "${track.title} — ${track.artist}")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    runCatching {
+        context.startActivity(Intent.createChooser(shareIntent, "مشاركة الأغنية"))
     }
 }
 
