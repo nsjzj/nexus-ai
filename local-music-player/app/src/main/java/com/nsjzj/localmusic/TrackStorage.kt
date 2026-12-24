@@ -23,7 +23,11 @@ object TrackStorage {
                         title = item.optString("title", "بدون عنوان"),
                         artist = item.optString("artist", "فنان غير معروف"),
                         audioUri = audioUri,
-                        artworkUri = item.optString("artworkUri").takeIf { it.isNotBlank() }
+                        artworkUri = item.optString("artworkUri").takeIf { it.isNotBlank() },
+                        lyrics = item.optString("lyrics"),
+                        liked = item.optBoolean("liked", false),
+                        disliked = item.optBoolean("disliked", false),
+                        saved = item.optBoolean("saved", false)
                     ))
                 }
             }
@@ -39,6 +43,10 @@ object TrackStorage {
                 put("artist", track.artist)
                 put("audioUri", track.audioUri)
                 put("artworkUri", track.artworkUri ?: "")
+                put("lyrics", track.lyrics)
+                put("liked", track.liked)
+                put("disliked", track.disliked)
+                put("saved", track.saved)
             })
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
