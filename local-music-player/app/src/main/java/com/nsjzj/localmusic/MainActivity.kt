@@ -83,6 +83,7 @@ private fun LocalMusicApp() {
     val repeatModeState = remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     val repeatMode by remember { derivedStateOf { repeatModeState.intValue } }
     var activeTab by remember { mutableIntStateOf(0) }
+    var libraryFilter by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(false) }
     var editingTrack by remember { mutableStateOf<LocalTrack?>(null) }
@@ -275,8 +276,16 @@ private fun LocalMusicApp() {
                 2 -> {
                     Text("مجموعتك الموسيقية", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
                     Text("${tracks.size} أغنية محفوظة على جهازك", color = MutedText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        TextButton(onClick = { libraryFilter = 0 }) {
+                            Text("كل الأغاني", color = if (libraryFilter == 0) Color.White else MutedText)
+                        }
+                        TextButton(onClick = { libraryFilter = 1 }) {
+                            Text("المفضلة", color = if (libraryFilter == 1) Color.White else MutedText)
+                        }
+                    }
                     TrackList(
-                        tracks = tracks,
+                        tracks = if (libraryFilter == 1) tracks.filter { it.saved || it.liked } else tracks,
                         onPlay = { playTrack(tracks.indexOf(it)) },
                         onEdit = { editSong(it) },
                         onDelete = { track -> tracks = tracks.filterNot { it.id == track.id }; TrackStorage.save(context, tracks) },
@@ -573,8 +582,8 @@ private fun NowPlayingDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { moreExpanded = true }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "المزيد", tint = Color.White)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "إغلاق المشغل", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
                         DropdownMenuItem(
@@ -609,8 +618,8 @@ private fun NowPlayingDialog(
                                 .padding(horizontal = 15.dp, vertical = 7.dp)
                         )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "إغلاق المشغل", tint = Color.White, modifier = Modifier.size(30.dp))
+                    IconButton(onClick = { moreExpanded = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "المزيد", tint = Color.White)
                     }
                 }
 
@@ -650,16 +659,10 @@ private fun NowPlayingDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     PlayerAction(
-                        icon = Icons.Filled.Share,
-                        label = "مشاركة",
-                        tint = Color.White,
-                        onClick = onShare
-                    )
-                    PlayerAction(
-                        icon = if (track.saved) Icons.Filled.Bookmark else Icons.Filled.PlaylistAdd,
-                        label = if (track.saved) "محفوظة" else "حفظ",
-                        tint = if (track.saved) Color(0xFFFFD6EA) else Color.White,
-                        onClick = onToggleSave
+                        icon = Icons.Filled.ThumbUp,
+                        label = "إعجاب",
+                        tint = if (track.liked) Color(0xFFFFD6EA) else Color.White,
+                        onClick = onToggleLike
                     )
                     PlayerAction(
                         icon = Icons.Filled.ThumbDown,
@@ -668,10 +671,16 @@ private fun NowPlayingDialog(
                         onClick = onToggleDislike
                     )
                     PlayerAction(
-                        icon = Icons.Filled.ThumbUp,
-                        label = "إعجاب",
-                        tint = if (track.liked) Color(0xFFFFD6EA) else Color.White,
-                        onClick = onToggleLike
+                        icon = if (track.saved) Icons.Filled.Bookmark else Icons.Filled.PlaylistAdd,
+                        label = if (track.saved) "محفوظة" else "حفظ",
+                        tint = if (track.saved) Color(0xFFFFD6EA) else Color.White,
+                        onClick = onToggleSave
+                    )
+                    PlayerAction(
+                        icon = Icons.Filled.Share,
+                        label = "مشاركة",
+                        tint = Color.White,
+                        onClick = onShare
                     )
                 }
 
@@ -694,16 +703,16 @@ private fun NowPlayingDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onToggleShuffle) {
+                    IconButton(onClick = onToggleRepeat) {
                         Icon(
-                            Icons.Filled.Shuffle,
-                            contentDescription = "تشغيل عشوائي",
-                            tint = if (shuffleEnabled) Color(0xFFFFD6EA) else Color.White,
+                            if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                            contentDescription = "التكرار",
+                            tint = if (repeatMode == Player.REPEAT_MODE_OFF) Color.White else Color(0xFFFFD6EA),
                             modifier = Modifier.size(25.dp)
                         )
                     }
-                    IconButton(onClick = onPrevious) {
-                        Icon(Icons.Filled.SkipPrevious, contentDescription = "السابق", tint = Color.White, modifier = Modifier.size(31.dp))
+                    IconButton(onClick = onNext) {
+                        Icon(Icons.Filled.SkipNext, contentDescription = "التالي", tint = Color.White, modifier = Modifier.size(31.dp))
                     }
                     Surface(
                         onClick = onToggle,
@@ -720,14 +729,14 @@ private fun NowPlayingDialog(
                             )
                         }
                     }
-                    IconButton(onClick = onNext) {
-                        Icon(Icons.Filled.SkipNext, contentDescription = "التالي", tint = Color.White, modifier = Modifier.size(31.dp))
+                    IconButton(onClick = onPrevious) {
+                        Icon(Icons.Filled.SkipPrevious, contentDescription = "السابق", tint = Color.White, modifier = Modifier.size(31.dp))
                     }
-                    IconButton(onClick = onToggleRepeat) {
+                    IconButton(onClick = onToggleShuffle) {
                         Icon(
-                            if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                            contentDescription = "التكرار",
-                            tint = if (repeatMode == Player.REPEAT_MODE_OFF) Color.White else Color(0xFFFFD6EA),
+                            Icons.Filled.Shuffle,
+                            contentDescription = "تشغيل عشوائي",
+                            tint = if (shuffleEnabled) Color(0xFFFFD6EA) else Color.White,
                             modifier = Modifier.size(25.dp)
                         )
                     }
