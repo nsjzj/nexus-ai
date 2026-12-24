@@ -771,8 +771,7 @@ private fun NowPlayingDialog(
                     1 -> {
                         if (track.lyrics.isBlank()) {
                             Text(
-                                "ما أُضيفت كلمات لهذه الأغنية بعد.
-تقدر تضيفها من «تعديل معلومات الأغنية».",
+                                "ما أُضيفت كلمات لهذه الأغنية بعد.\nتقدر تضيفها من «تعديل معلومات الأغنية».",
                                 color = Color(0xFFC2B5C0),
                                 fontSize = 14.sp,
                                 textAlign = TextAlign.Center,
