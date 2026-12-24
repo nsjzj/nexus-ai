@@ -585,16 +585,6 @@ private fun NowPlayingDialog(
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "إغلاق المشغل", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
-                    DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
-                        DropdownMenuItem(
-                            text = { Text("تعديل معلومات الأغنية") },
-                            onClick = { moreExpanded = false; onEdit() }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("مشاركة الأغنية") },
-                            onClick = { moreExpanded = false; onShare() }
-                        )
-                    }
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(30.dp))
@@ -618,8 +608,20 @@ private fun NowPlayingDialog(
                                 .padding(horizontal = 15.dp, vertical = 7.dp)
                         )
                     }
-                    IconButton(onClick = { moreExpanded = true }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "المزيد", tint = Color.White)
+                    Box {
+                        IconButton(onClick = { moreExpanded = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "المزيد", tint = Color.White)
+                        }
+                        DropdownMenu(expanded = moreExpanded, onDismissRequest = { moreExpanded = false }) {
+                            DropdownMenuItem(
+                                text = { Text("تعديل معلومات الأغنية") },
+                                onClick = { moreExpanded = false; onEdit() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("مشاركة الأغنية") },
+                                onClick = { moreExpanded = false; onShare() }
+                            )
+                        }
                     }
                 }
 
